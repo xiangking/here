@@ -635,6 +635,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .dialog-text code { padding: 1px 4px; border-radius: 3px; background: rgba(0,0,0,.28); }
 .dialog-text pre { overflow-x: auto; padding: 8px; border-radius: 5px; background: rgba(0,0,0,.3); }
 .dialog-text pre code { padding: 0; background: transparent; }
+.field-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .options-panel { position: absolute; z-index: 17; left: 50%; width: var(--dialog-width); transform: translateX(-50%); bottom: calc(100px - var(--dialog-offset-y, 0px)); display: grid; gap: var(--options-gap, 10px); padding: var(--options-padding, 40px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface-strong); backdrop-filter: blur(20px); }
 .option-button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px; background: rgba(255,255,255,.055); text-align: left; cursor: pointer; }
 .option-button:hover { border-color: var(--accent); background: rgba(242,167,187,.1); }

@@ -120,9 +120,18 @@ export function selectField(id: string, label: string, value: unknown, options: 
     `<option value="${esc(key)}" ${String(value) === key ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
 }
 
-export function editableChoiceField(id: string, label: string, value: unknown, choices: string[], placeholder = ""): string {
+export function editableChoiceField(
+  id: string,
+  label: string,
+  value: unknown,
+  choices: Array<string | [string, string]>,
+  placeholder = "",
+): string {
   const listId = `${id}-choices`;
-  return `<label class="field"><span>${esc(label)}</span><input id="${esc(id)}" type="text" value="${esc(value)}" list="${esc(listId)}"${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}><datalist id="${esc(listId)}">${choices.map((choice) => `<option value="${esc(choice)}"></option>`).join("")}</datalist></label>`;
+  return `<label class="field"><span>${esc(label)}</span><input id="${esc(id)}" type="text" value="${esc(value)}" list="${esc(listId)}"${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}><datalist id="${esc(listId)}">${choices.map((choice) => {
+    const [choiceValue, choiceLabel] = Array.isArray(choice) ? choice : [choice, ""];
+    return `<option value="${esc(choiceValue)}">${esc(choiceLabel)}</option>`;
+  }).join("")}</datalist></label>`;
 }
 
 export function pageHeader(title: string, subtitle: string): string {

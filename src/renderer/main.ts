@@ -10,6 +10,7 @@ import type {
 } from "../shared/backend-types";
 import type { Attachment, HereDesktopApi } from "../shared/types";
 import { createMockApi } from "./mock-api";
+import { RealtimeVoice } from "./realtime-voice";
 import { isVideoSprite, selectDisplaySprite } from "./sprite-media";
 import { applyLocale, observeLocale, setLocale } from "./i18n";
 import {
@@ -26,6 +27,7 @@ import {
   $,
   $$,
   clone,
+  editableChoiceField,
   esc,
   field,
   pageHeader,
@@ -50,6 +52,7 @@ import {
   spriteStateLabel,
   spriteStateName,
 } from "./settings-html";
+import { realtimeVoiceOptions, realtimeVoiceOverride } from "../shared/realtime-voice-catalog";
 
 const api: HereDesktopApi = window.hereDesktop || createMockApi();
 
@@ -92,6 +95,7 @@ let dialogResizeSession: {
   startHeight: number;
 } | null = null;
 let suppressDialogClick = false;
+const realtimeTranscriptBuffers = new Map<string, string>();
 
 const app = $("#app") as HTMLElement;
 const stage = $("#stage") as HTMLElement;
@@ -116,6 +120,73 @@ const settingsDialog = $("#settings-dialog") as HTMLDialogElement;
 const historyDialog = $("#history-dialog") as HTMLDialogElement;
 const lifeDialog = $("#life-dialog") as HTMLDialogElement;
 const createCharacterDialog = $("#create-character-dialog") as HTMLDialogElement;
+const realtimeVoice = new RealtimeVoice(api, handleRealtimeEvent, (phase, message) => {
+  const active = phase !== "stopped";
+  $("#mic-button").classList.toggle("is-active", active);
+  updateCallControl($("[data-call-toggle='microphone']") as HTMLButtonElement, !active);
+  const labels = { connecting: "连接中", listening: "倾听中", idle: "待命", processing: "思考中", speaking: "说话中", stopped: "实时语音" };
+  $("#call-voice-status").textContent = isRealtimeMode() ? labels[phase] : "ASR + TTS";
+  setBusy(message || (phase === "connecting" ? "正在连接实时语音" : ""), Boolean(message) || phase === "connecting");
+  if (phase === "listening" || phase === "idle" || phase === "stopped") setChatBusy(false);
+});
+
+function isRealtimeMode(): boolean { return state?.config.system_config.voice_mode === "realtime"; }
+
+function realtimeMessageId(event: Record<string, unknown>, role: string): string {
+  // Mirror the Gateway's conversation IDs (voice:user:<turnId> /
+  // voice:assistant:<responseId>) so history rollback addresses the same item
+  // after the backend has persisted the exchange.
+  const key = role === "assistant" ? event.responseId : event.turnId;
+  if (key) return `voice:${role}:${String(key)}`;
+  return String(event.event_id || crypto.randomUUID());
+}
+
+function handleRealtimeEvent(event: Record<string, unknown>): void {
+  if (event.type === "transcript.delta" && event.role === "assistant") {
+    const responseId = String(event.responseId || event.turnId || "realtime-response");
+    const delta = String(event.content || "");
+    const text = `${realtimeTranscriptBuffers.get(responseId) || ""}${delta}`;
+    realtimeTranscriptBuffers.set(responseId, text);
+    // DashScope may emit a punctuation-only first audio transcript delta.
+    // Hold it until a real token arrives so the call bubble never shows a
+    // stray full stop while the response is still being generated.
+    if (!text.trim() || /^[。！？!?.,，、…]+$/.test(text.trim())) return;
+    dialogName.textContent = state.active_character_name;
+    renderDialogText(text, false);
+    setDialogVisible(true);
+  } else if (event.type === "transcript.final") {
+    const text = String(event.content || "").trim();
+    const responseId = String(event.responseId || event.turnId || "realtime-response");
+    realtimeTranscriptBuffers.delete(responseId);
+    if (!text) return;
+    state.history.push({
+      id: realtimeMessageId(event, String(event.role)), role: event.role as "user" | "assistant",
+      character_name: event.role === "user" ? "你" : state.active_character_name,
+      text, created_at: new Date().toISOString(),
+    });
+    if (event.role === "assistant") {
+      dialogName.textContent = state.active_character_name;
+      renderDialogText(text, false); setDialogVisible(true);
+      setChatBusy(false);
+    }
+  } else if (event.type === "response.started") setChatBusy(true);
+  else if (event.type === "response.interrupted") {
+    realtimeTranscriptBuffers.delete(String(event.responseId || event.turnId || "realtime-response"));
+    setChatBusy(false);
+  } else if (event.type === "audio.done") setChatBusy(false);
+}
+
+async function stopRealtimeVoice(): Promise<void> {
+  await realtimeVoice.stop();
+  realtimeTranscriptBuffers.clear();
+  state = await api.getState();
+  renderHistory();
+}
+
+function clearClassicAudio(): void {
+  audioQueue.length = 0;
+  currentAudio?.pause(); finishCurrentAudio?.();
+}
 
 function activeCharacter(): BackendCharacter {
   return state.config.characters.find((item) => item.name === state.active_character_name)
@@ -132,6 +203,8 @@ function renderSettings(): void {
   const t2iProviders = Object.keys(state.adapter_schemas.t2i || {}).map((key) => [key, adapterLabel("t2i", key)]) as Array<[string, string]>;
   const imageApiUrl = String(apiConfig.t2i_extra_configs["image-api"]?.api_url || apiConfig.t2i_api_url || "");
   const selfieProvider = String(apiConfig.selfie_provider || apiConfig.t2i_provider || "image-api");
+  const realtimeModel = apiConfig.realtime_model || "qwen-audio-3.0-realtime-plus";
+  const realtimeVoice = realtimeVoiceOverride(realtimeModel, apiConfig.realtime_voice);
 
   $("[data-page='general']").innerHTML = pageHeader("通用", "窗口、显示、语言和桌面音频") + `
     <div class="form-section"><h3>界面</h3><div class="field-grid">
@@ -178,6 +251,33 @@ function renderSettings(): void {
       ${field("voice-split-length", "分句最大长度", apiConfig.tts_max_sentence_length, { type: "number", min: 5, max: 100, step: 1 })}
     </div>${switchRow("voice-split", "分句合成", "长回复按句拆分语音", apiConfig.tts_split_enabled)}
     <div id="tts-schema">${schemaFields(state, "tts", activeTtsProvider, apiConfig.tts_extra_configs[activeTtsProvider] || {})}</div></div></div>`;
+
+  $("[data-page='voice']").innerHTML = pageHeader("语音模式", "") + `
+    <div class="form-section"><h3>语音模式</h3>
+      <input id="voice-mode" type="hidden" value="${system.voice_mode || "classic"}">
+      <div class="segmented" role="group" aria-label="语音模式">
+        <button type="button" data-voice-mode="classic" aria-pressed="${!isRealtimeMode()}" class="${!isRealtimeMode() ? "is-active" : ""}">ASR + TTS</button>
+        <button type="button" data-voice-mode="realtime" aria-pressed="${isRealtimeMode()}" class="${isRealtimeMode() ? "is-active" : ""}">实时语音</button>
+      </div>
+    </div>
+    <div id="voice-realtime-settings" class="form-section${isRealtimeMode() ? "" : " is-hidden"}"><h3>Qwen Audio Agent</h3><div class="field-grid">
+      ${field("voice-realtime-key", "DashScope API 密钥", apiConfig.realtime_api_key || "", { type: "password", wide: true, placeholder: "未设置" })}
+      ${selectField("voice-realtime-model", "实时模型", realtimeModel, [
+        ["qwen-audio-3.0-realtime-plus", "Qwen Audio Realtime Plus"],
+        ["qwen-audio-3.0-realtime-flash", "Qwen Audio Realtime Flash"],
+        ["qwen3.8-omni-flash-realtime", "Qwen3.8 Omni Flash Realtime"],
+        ["qwen3.5-omni-flash-realtime", "Qwen3.5 Omni Flash Realtime"],
+        ["qwen3.5-omni-plus-realtime", "Qwen3.5 Omni Plus Realtime"],
+      ])}
+      ${editableChoiceField(
+        "voice-realtime-voice",
+        "音色",
+        realtimeVoice,
+        realtimeVoiceOptions(realtimeModel, realtimeVoice).map((option) => [option.id, option.label]),
+        "留空使用模型默认音色，或输入自定义 / 复刻音色 ID",
+      )}
+      ${field("voice-realtime-url", "服务地址", apiConfig.realtime_base_url || "", { wide: true, placeholder: "默认 DashScope 服务" })}
+    </div><p class="field-hint">音色列表只包含各个模型的默认值；可直接输入任意自定义或复刻音色 ID，留空则由模型决定。Omni 与 Audio 模型使用不同的音色变量，已按当前模型自动选择。</p></div>`;
 
   $("[data-page='asr']").innerHTML = pageHeader("ASR", "麦克风语音识别") + `
     <div class="form-section"><h3>语音识别</h3><div class="field-grid">
@@ -403,6 +503,33 @@ function setSettingsSectionVisible(selector: string, visible: boolean): void {
 }
 
 function bindDynamicSettings(): void {
+  $$("[data-voice-mode]").forEach(button => button.addEventListener("click", () => {
+    const mode = (button as HTMLElement).dataset.voiceMode;
+    (document.querySelector("#voice-mode") as HTMLInputElement).value = mode || "classic";
+    $$("[data-voice-mode]").forEach(item => {
+      item.classList.toggle("is-active", item === button);
+      item.setAttribute("aria-pressed", String(item === button));
+    });
+    setSettingsSectionVisible("#voice-realtime-settings", mode === "realtime");
+  }));
+  const realtimeModelSelect = document.querySelector<HTMLSelectElement>("#voice-realtime-model");
+  const realtimeVoiceInput = document.querySelector<HTMLInputElement>("#voice-realtime-voice");
+  let previousRealtimeModel = realtimeModelSelect?.value || "";
+  realtimeModelSelect?.addEventListener("change", () => {
+    if (!realtimeVoiceInput) return;
+    const currentVoice = realtimeVoiceInput.value.trim();
+    const options = realtimeVoiceOptions(realtimeModelSelect.value, currentVoice);
+    const list = document.querySelector<HTMLDataListElement>("#voice-realtime-voice-choices");
+    if (list) {
+      list.innerHTML = options.map((option) => `<option value="${esc(option.id)}">${esc(option.label)}</option>`).join("");
+    }
+    // Replace the previous model's default with the new one, but never discard
+    // a custom/cloned voice or an intentionally empty value.
+    const previousDefault = realtimeVoiceOptions(previousRealtimeModel, "", false)[0]?.id || "";
+    const nextDefault = realtimeVoiceOptions(realtimeModelSelect.value, "", false)[0]?.id || "";
+    if (currentVoice && currentVoice === previousDefault) realtimeVoiceInput.value = nextDefault;
+    previousRealtimeModel = realtimeModelSelect.value;
+  });
   const ttsSelect = document.querySelector<HTMLSelectElement>("#voice-tts-provider");
   ttsSelect?.addEventListener("change", () => {
     setSettingsSectionVisible("#tts-provider-settings", ttsSelect.value !== "none");
@@ -745,6 +872,11 @@ async function saveSettings(): Promise<void> {
     const system = clone(state.config.system_config);
     const characters = clone(state.config.characters);
     const originalCharacterName = activeCharacter().name;
+    apiConfig.realtime_api_key = value("voice-realtime-key");
+    apiConfig.realtime_model = value("voice-realtime-model");
+    apiConfig.realtime_voice = value("voice-realtime-voice");
+    apiConfig.realtime_base_url = value("voice-realtime-url");
+    system.voice_mode = value("voice-mode") === "realtime" ? "realtime" : "classic";
     apiConfig.agent_backend = value("agent-backend");
     apiConfig.internal_agent_provider = value("agent-provider");
     apiConfig.internal_agent_model = value("agent-model");
@@ -854,6 +986,11 @@ async function saveSettings(): Promise<void> {
 
     const pinChanged = checked("general-pin") !== state.window.always_on_top;
     const savedCharacterName = characters[index]?.name || originalCharacterName;
+    if (realtimeVoice.active) await stopRealtimeVoice();
+    if (asrRunning && system.voice_mode === "realtime") {
+      await api.backendCall("stop_asr"); setAsrUiRunning(false);
+    }
+    clearClassicAudio();
     state = await api.saveConfig({
       api_config: apiConfig,
       system_config: system,
@@ -1266,6 +1403,7 @@ async function applyState(): Promise<void> {
   }
   $("#title-character").textContent = state.active_character_name;
   $("#call-character").textContent = state.active_character_name;
+  if (!realtimeVoice.active) $("#call-voice-status").textContent = isRealtimeMode() ? "实时语音" : "ASR + TTS";
   $("#backend-name").textContent = state.selected_backend;
   dialogName.textContent = state.active_character_name;
   dialogName.style.color = activeCharacter().color;
@@ -1765,6 +1903,7 @@ async function refreshCodexPetCandidates(): Promise<void> {
 
 async function selectCharacter(name: string): Promise<void> {
   characterMenu.classList.add("is-hidden");
+  if (realtimeVoice.active) await stopRealtimeVoice();
   state = await api.setActiveCharacter(name);
   currentEmotion = "neutral";
   dialogName.textContent = name;
@@ -1943,6 +2082,19 @@ function renderAttachments(): void {
 }
 
 async function sendMessage(): Promise<void> {
+  if (isRealtimeMode()) {
+    if (chatBusy) { realtimeVoice.interrupt(); setChatBusy(false); return; }
+    const text = messageInput.value.trim();
+    if (!text && !attachments.length) return;
+    if (attachments.length) throw new Error("当前实时语音模型只接受文字和音频。图片聊天请切换到 ASR + TTS 模式。");
+    if (!realtimeVoice.active) {
+      clearClassicAudio(); realtimeVoice.setOutputEnabled(audioEnabled);
+      await realtimeVoice.start();
+    }
+    realtimeVoice.sendText(text);
+    messageInput.value = ""; resizeMessageInput(); setChatBusy(true);
+    return;
+  }
   if (chatBusy) {
     await api.stopMessage();
     setChatBusy(false);
@@ -1989,6 +2141,12 @@ function setChatBusy(busy: boolean): void {
 
 function handleBackendEvent(message: BackendEvent): void {
   const payload = message.payload as Record<string, unknown>;
+  if (message.event === "realtime_stopped") {
+    if (realtimeVoice.active) void realtimeVoice.stop().catch(error => setBusy(String(error.message), true));
+    return;
+  }
+  if (message.event === "realtime_error") { setBusy(String(payload.message), true); return; }
+  if (realtimeVoice.active && ["status", "chat_start", "dialog", "audio", "chat_done", "transcript", "asr_state"].includes(message.event)) return;
   if (message.event === "status") {
     setBusy(String(payload.text || "正在处理"), Boolean(payload.busy));
   } else if (message.event === "chat_start") {
@@ -2132,6 +2290,7 @@ function renderHistory(): void {
 async function revertHistory(messageId: string): Promise<void> {
   if (!window.confirm("回滚到这条消息之前？之后的对话会从当前记录中移除。")) return;
   try {
+    if (realtimeVoice.active) await stopRealtimeVoice();
     const result = await api.backendCall<{ history: BackendHistoryItem[]; display?: BackendHistoryItem }>("revert_history", { user_message_id: messageId });
     state.history = result.history;
     renderHistory();
@@ -2158,6 +2317,20 @@ function renderLife(): void {
 }
 
 async function toggleAsr(): Promise<void> {
+  if (isRealtimeMode()) {
+    try {
+      if (realtimeVoice.active) await stopRealtimeVoice();
+      else {
+        clearClassicAudio();
+        if (asrRunning) { await api.backendCall("stop_asr"); setAsrUiRunning(false); }
+        realtimeVoice.setOutputEnabled(audioEnabled);
+        await realtimeVoice.start();
+      }
+    } catch (error) {
+      setBusy(error instanceof Error ? error.message : String(error), true);
+    }
+    return;
+  }
   if (asrStarting) return;
   try {
     if (asrRunning) {
@@ -2255,7 +2428,7 @@ function wireEvents(): void {
       return;
     }
     if (kind === "microphone") {
-      void toggleAsr().then(() => updateCallControl(control, !asrRunning));
+      void toggleAsr().then(() => updateCallControl(control, isRealtimeMode() ? !realtimeVoice.active : !asrRunning));
       return;
     }
     const isOff = !control.classList.contains("is-off");
@@ -2265,6 +2438,7 @@ function wireEvents(): void {
     }
     if (kind === "speaker") {
       audioEnabled = !isOff;
+      realtimeVoice.setOutputEnabled(audioEnabled);
       $("#speaker-button").classList.toggle("is-active", audioEnabled);
       if (isOff) {
         audioQueue.length = 0;
@@ -2278,6 +2452,8 @@ function wireEvents(): void {
   }));
   $("#call-end").addEventListener("click", () => {
     void (async () => {
+      if (realtimeVoice.active) await stopRealtimeVoice();
+      if (asrRunning) { await api.backendCall("stop_asr"); setAsrUiRunning(false); }
       if (audioEnabled) {
         audioEnabled = false;
         $("#speaker-button").classList.remove("is-active");
@@ -2403,6 +2579,7 @@ function wireEvents(): void {
   });
   $("#speaker-button").addEventListener("click", () => {
     audioEnabled = !audioEnabled;
+    realtimeVoice.setOutputEnabled(audioEnabled);
     $("#speaker-button").classList.toggle("is-active", audioEnabled);
     if (!audioEnabled) {
       audioQueue.length = 0;
@@ -2465,7 +2642,10 @@ function wireEvents(): void {
   $("#create-character-form").addEventListener("submit", (event) => { event.preventDefault(); void createCharacter(); });
   $$(".dialog-close").forEach((button) => button.addEventListener("click", () => (button.closest("dialog") as HTMLDialogElement)?.close()));
   $("#copy-history").addEventListener("click", () => api.copyHistory());
-  $("#clear-history").addEventListener("click", async () => { await api.clearHistory(); state.history = []; renderHistory(); });
+  $("#clear-history").addEventListener("click", async () => {
+    if (realtimeVoice.active) await stopRealtimeVoice();
+    await api.clearHistory(); state.history = []; renderHistory();
+  });
   $$("[data-life-tab]").forEach((button) => button.addEventListener("click", () => {
     currentLifeTab = (button as HTMLElement).dataset.lifeTab as "life" | "contact";
     $$("[data-life-tab]").forEach((item) => item.classList.toggle("is-active", item === button));

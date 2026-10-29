@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, HttpUrl, FilePath, BeforeValidator, field_validator
 from pydantic_core import PydanticUseDefault
-from typing import List, Dict, Optional, Union, Any, Annotated, TypeVar
+from typing import List, Dict, Optional, Union, Any, Annotated, TypeVar, Literal
 
 # ----------------- 解决 YAML None 问题的工具 -----------------
 def default_if_none(value: Any) -> Any:
@@ -98,6 +98,10 @@ class ApiConfig(BaseModel):
         default="",
         description="Internal Agent API Key；留空时读取环境变量",
     )
+    realtime_api_key: DefaultIfNone[str] = Field(default="", description="DashScope Realtime API Key")
+    realtime_model: DefaultIfNone[str] = Field(default="qwen-audio-3.0-realtime-plus", description="Qwen Realtime 模型")
+    realtime_voice: DefaultIfNone[str] = Field(default="longanqian", description="Qwen Realtime 音色")
+    realtime_base_url: DefaultIfNone[str] = Field(default="", description="Qwen Realtime WebSocket 地址；留空使用官方服务")
     tts_provider: DefaultIfNone[str] = Field(
         default="edge-tts",
         description="TTS 提供器: edge-tts / openai-tts / elevenlabs / minimax-tts / fish-audio / none（不使用语音合成）",
@@ -164,6 +168,7 @@ class SystemConfig(BaseModel):
         description="界面语言: zh_CN / en / ja",
     )
     voice_language: DefaultIfNone[str] = Field(default='ja', description="系统语音的默认语言 (例如: ja)")
+    voice_mode: DefaultIfNone[Literal["classic", "realtime"]] = Field(default="classic", description="语音模式：classic（ASR + TTS）或 realtime（Qwen Audio Agent）")
     asr_provider: DefaultIfNone[str] = Field(
         default="vosk",
         description="麦克风语音识别后端：vosk | faster_whisper | realtime_stt",

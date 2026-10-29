@@ -14,6 +14,8 @@ export interface LegacyImportReport {
 }
 
 export interface HereDesktopApi {
+  startRealtime: () => Promise<{ url: string; accessToken: string; characterName: string }>;
+  stopRealtime: () => Promise<void>;
   getState: () => Promise<DesktopState>;
   backendCall: <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
   saveConfig: (config: Record<string, unknown>) => Promise<DesktopState>;

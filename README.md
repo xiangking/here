@@ -127,6 +127,7 @@ Main configuration entry points:
 | Agent backend | Settings page and backend configuration |
 | TTS | Settings page: voice provider and API credentials |
 | ASR | Settings page: recognition backend and model preparation |
+| Voice mode | Settings page: Voice Mode, choose ASR + TTS or realtime voice |
 | Character memory and animation folders | Settings page: character and storage paths |
 | Proactive contact | Settings page: scheduler and delivery channels |
 | External delivery such as WeChat | Settings page: platform credentials |
@@ -148,6 +149,41 @@ Useful environment variables:
 | `HERE_WECHAT_STATE_DIR` | Override WeChat login state directory. |
 
 API keys can also be entered in the UI. UI-written config is local-only and should not be committed.
+
+### Voice Modes
+
+The default **ASR + TTS** mode keeps the existing recognition, Agent, and speech
+synthesis providers. **Realtime voice** embeds `qwen-audio-agent` 2.0.1 in an
+Electron utility process, with streamed microphone audio, speech output,
+interruption, and text input in the same live conversation.
+
+Select **Settings > Voice Mode > Realtime voice**, enter a DashScope API key,
+choose the model and voice, and save. The microphone button starts or ends the
+realtime session. An empty service URL uses DashScope; a custom URL must be a
+compatible Realtime WebSocket endpoint. `DASHSCOPE_API_KEY` is used when the UI
+key is empty. Realtime voices are configured separately from classic TTS voices.
+
+Each model lists its documented default voice. Any custom or cloned voice ID can
+be entered directly, and an empty value keeps the model default. Omni models
+receive their override through `QWEN_OMNI_REALTIME_VOICE`; the Audio family uses
+`QWEN_AUDIO_REALTIME_VOICE`.
+
+Both modes use here's character identity and memory. Accepted realtime
+conversation records are written while the call runs to the same character
+session database used by desktop chat, cross-session retrieval, and memory
+consolidation. Switching character or saving voice settings ends the old
+session. Gateway journals live under the application's per-character `realtime`
+directory; here remains the authority for character and memory data.
+
+The model picker includes Qwen Audio 3.0 Realtime Plus/Flash and the Qwen3.5 and
+Qwen3.8 Omni Realtime models; Qwen3.8 Omni needs a workspace-specific endpoint.
+Realtime background task delegation, image input, and proactive voice delivery
+are not enabled. Classic mode retains those existing application workflows.
+
+Run `npm run test:realtime-smoke` to exercise the desktop, real Gateway, and a
+local mock Realtime server without calling a cloud API or opening a real microphone.
+Development tooling should use Node 22.22.2+, 24.15.0+, or 26+ as required by the
+embedded runtime. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution.
 
 ## 🖼️ Image Generation And Selfies
 

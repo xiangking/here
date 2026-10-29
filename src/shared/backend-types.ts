@@ -20,6 +20,10 @@ export interface BackendApiConfig {
   internal_agent_model: string;
   internal_agent_base_url: string;
   internal_agent_api_key: string;
+  realtime_api_key: string;
+  realtime_model: string;
+  realtime_voice: string;
+  realtime_base_url: string;
   tts_provider: string;
   tts_speed: number;
   tts_split_enabled: boolean;
@@ -47,6 +51,7 @@ export interface BackendSystemConfig {
   active_character_name: string;
   ui_language: string;
   voice_language: string;
+  voice_mode: "classic" | "realtime";
   asr_provider: string;
   asr_language: string;
   asr_whisper_model_size: string;

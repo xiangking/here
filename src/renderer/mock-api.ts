@@ -55,6 +55,10 @@ const state: DesktopState = {
       internal_agent_model: "gpt-4o-mini",
       internal_agent_base_url: "https://api.openai.com/v1",
       internal_agent_api_key: "",
+      realtime_api_key: "",
+      realtime_model: "qwen-audio-3.0-realtime-plus",
+      realtime_voice: "longanqian",
+      realtime_base_url: "",
       tts_provider: "edge-tts",
       tts_speed: 1,
       tts_split_enabled: false,
@@ -81,6 +85,7 @@ const state: DesktopState = {
       active_character_name: "here",
       ui_language: "zh_CN",
       voice_language: "zh",
+      voice_mode: "classic",
       asr_provider: "vosk",
       asr_language: "zh",
       asr_whisper_model_size: "small",
@@ -198,6 +203,8 @@ export function createMockApi(): HereDesktopApi {
     };
   };
   return {
+    startRealtime: async () => { throw new Error("实时语音需要在 here 桌面应用中启动。"); },
+    stopRealtime: async () => {},
     getState: async () => structuredClone(state),
     backendCall: async <T>(method: string, params: Record<string, unknown> = {}) => {
       if (method === "resolve_assets") return resolved(String(params.character_name || state.active_character_name)) as T;

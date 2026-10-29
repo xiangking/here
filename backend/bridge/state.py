@@ -104,7 +104,9 @@ def update_memory(self, payload: dict[str, Any]) -> dict[str, Any]:
     kind = str(payload.get("kind") or "character")
     entries = [str(item).strip() for item in payload.get("entries", []) if str(item).strip()]
     if kind == "user":
-        self.memory.write_user_profile(name, entries)
+        with self.history_lock:
+            self.memory.write_user_profile(name, entries)
     else:
-        self.memory.write_character_memories(name, entries)
+        with self.history_lock:
+            self.memory.write_character_memories(name, entries)
     return {"character": self.memory.read_character_memories(name), "user": self.memory.read_user_profile(name)}
