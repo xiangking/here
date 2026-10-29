@@ -15,6 +15,12 @@ export class RealtimeGateway {
   private worker: UtilityProcess | null = null;
   private connection: RealtimeConnection | null = null;
   private operation: Promise<unknown> = Promise.resolve();
+  /**
+   * Workers whose exit notification has already been handled or deliberately
+   * suppressed. A worker exit and a requested stop can race, so notification
+   * must be idempotent per worker.
+   */
+  private readonly notifiedWorkers = new WeakSet<UtilityProcess>();
 
   constructor(private readonly sidecar: PythonSidecar, private readonly onExit: () => void, private readonly onPersistenceError: (message: string) => void) {}
 
@@ -51,7 +57,9 @@ export class RealtimeGateway {
 
   private async startWorker(state: BackendState): Promise<RealtimeConnection> {
     if (this.connection?.characterName === state.active_character_name) return this.connection;
-    await this.stopWorker();
+    // Replacing a worker is part of starting the next session; do not tell the
+    // renderer to stop the client it is about to use.
+    await this.stopWorker(false);
     const api = state.config.api_config;
     const key = api.realtime_api_key || process.env.DASHSCOPE_API_KEY || "";
     if (!key) throw new Error("请先在语音模式设置中填写 DashScope API 密钥。");
@@ -98,9 +106,7 @@ export class RealtimeGateway {
         worker.postMessage({ type: "rpc-result", id: message.id, result });
       }).catch(error => worker.postMessage({ type: "rpc-result", id: message.id, error: error.message }));
     });
-    worker.once("exit", () => {
-      if (this.worker === worker) { this.worker = null; this.connection = null; this.onExit(); }
-    });
+    worker.once("exit", () => this.notifyWorkerExit(worker));
     try {
       const origin = await new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => finish(new Error("实时语音 Gateway 启动超时。")), 30_000);
@@ -118,13 +124,27 @@ export class RealtimeGateway {
       });
       this.connection = { url: `${origin.replace(/^http/, "ws")}/api/realtime`, accessToken, characterName: context.character_name };
       return this.connection;
-    } catch (error) { await this.stopWorker(); throw error; }
+    } catch (error) { await this.stopWorker(false); throw error; }
   }
 
-  private async stopWorker(): Promise<void> {
+  private notifyWorkerExit(worker: UtilityProcess): void {
+    if (this.notifiedWorkers.has(worker)) return;
+    this.notifiedWorkers.add(worker);
+    if (this.worker === worker) {
+      this.worker = null;
+      this.connection = null;
+    }
+    this.onExit();
+  }
+
+  private async stopWorker(notify = true): Promise<void> {
     const worker = this.worker;
     this.connection = null;
     if (!worker) return;
+    // The renderer must learn about every stop that ends a call. Only an
+    // internal restart suppresses it, because the new session starts
+    // immediately afterwards.
+    if (!notify) this.notifiedWorkers.add(worker);
     await new Promise<void>(resolve => {
       const finish = () => { clearTimeout(timer); worker.off("message", onMessage); worker.off("exit", finish); resolve(); };
       const onMessage = (message: Record<string, unknown>) => { if (message.type === "stopped") { worker.kill(); finish(); } };
@@ -133,5 +153,6 @@ export class RealtimeGateway {
       worker.postMessage({ type: "stop" });
     });
     if (this.worker === worker) this.worker = null;
+    if (notify) this.notifyWorkerExit(worker);
   }
 }

@@ -78,6 +78,7 @@ try {
       const oscillator = audio.createOscillator();
       const destination = audio.createMediaStreamDestination();
       oscillator.connect(destination); oscillator.start();
+      window.smokeStream = destination.stream;
       return destination.stream;
     } });
   }, { endpoint });
@@ -89,6 +90,7 @@ try {
       const destination = audio.createMediaStreamDestination();
       const oscillator = audio.createOscillator();
       oscillator.connect(destination); oscillator.start();
+      window.smokeStream = destination.stream;
       return destination.stream;
     } });
   });
@@ -122,6 +124,41 @@ try {
   assert.ok(history.some(item => item.role === "assistant" && item.text.includes("茉莉花茶")), "played assistant transcript must persist");
   assert.equal(await page.evaluate(async () => (await window.hereDesktop.getState()).config.system_config.voice_mode), "realtime");
   assert.ok(inputMessages > 0);
+
+  // A main-process initiated stop (saving config/characters) must notify the
+  // renderer so it stops reconnecting and releases the microphone instead of
+  // leaving the call stuck in "connecting".
+  await page.click("#mic-button");
+  await page.waitForFunction(
+    () => document.querySelector("#call-voice-status")?.textContent === "倾听中",
+    null,
+    { timeout: 60000 },
+  );
+  await page.evaluate(async () => {
+    const state = await window.hereDesktop.getState();
+    await window.hereDesktop.saveConfig({ characters: state.config.characters });
+  });
+  await page.waitForFunction(() => (
+    !document.querySelector("#mic-button")?.classList.contains("is-active")
+    && document.querySelector("#call-voice-status")?.textContent === "实时语音"
+  ), null, { timeout: 20000 });
+  const afterMainStop = await page.evaluate(() => ({
+    tracks: (window.smokeStream?.getTracks() || []).map(track => track.readyState),
+    status: document.querySelector("#call-voice-status")?.textContent,
+    micActive: document.querySelector("#mic-button")?.classList.contains("is-active"),
+  }));
+  assert.deepEqual(afterMainStop.tracks, ["ended"], "main-initiated stop must release the microphone");
+  assert.equal(afterMainStop.status, "实时语音");
+  assert.equal(afterMainStop.micActive, false);
+  const gatewayCount = () => application.evaluate(({ app }) => app.getAppMetrics()
+    .filter(item => item.serviceName === "here realtime voice").length);
+  const gatewayDeadline = Date.now() + 10000;
+  while (await gatewayCount() > 0 && Date.now() < gatewayDeadline) {
+    await new Promise(resolveWait => setTimeout(resolveWait, 100));
+  }
+  assert.equal(await gatewayCount(), 0, "the stopped Gateway process must exit");
+  console.log("Main-initiated stop released the microphone");
+
   await mkdir(resolve("output/realtime-smoke"), { recursive: true });
   for (const [name, width, height] of [["desktop", 1000, 800], ["compact", 375, 720]]) {
     await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
