@@ -7,11 +7,15 @@ from bridge import history as history_ops
 from bridge import media as media_ops
 from bridge import messaging as messaging_ops
 from bridge import runtime as runtime_ops
+from bridge import realtime as realtime_ops
 from bridge import state as state_ops
 from bridge import storage as storage_ops
 
 
 class HereBackend:
+    realtime_context = realtime_ops.realtime_context
+    realtime_memory = realtime_ops.realtime_memory
+    realtime_exchange = realtime_ops.realtime_exchange
     __init__ = runtime_ops.init_backend
     _initialize_runtime = runtime_ops._initialize_runtime
     _shutdown_runtime = runtime_ops._shutdown_runtime

@@ -16,13 +16,15 @@
     "start": "npm run build && node scripts/run-electron-dev.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:realtime-smoke": "npm run build && node scripts/test-realtime-smoke.mjs",
     "dist": "npm run build && npm run backend:runtime && electron-builder",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
   },
   "dependencies": {
     "dompurify": "^3.4.12",
     "lucide": "^1.24.0",
-    "marked": "^18.0.7"
+    "marked": "^18.0.7",
+    "qwen-audio-agent": "2.0.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -31,6 +33,7 @@
     "electron": "^43.1.1",
     "electron-builder": "^26.15.3",
     "typescript": "^7.0.2",
+    "playwright": "^1.63.0",
     "vite": "^8.1.5",
     "vitest": "^4.1.11",
     "wait-on": "^9.0.1"
@@ -42,6 +45,7 @@
     "files": [
       "dist-electron/**/*",
       "dist/renderer/**/*",
+      "THIRD_PARTY_NOTICES.md",
       "package.json"
     ],
     "extraResources": [

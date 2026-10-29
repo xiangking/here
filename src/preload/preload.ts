@@ -14,6 +14,11 @@ function normalizeInvokeError(error: unknown): Error {
 }
 
 const api: HereDesktopApi = {
+  startRealtime: async () => {
+    try { return await ipcRenderer.invoke("realtime:start"); }
+    catch (error) { throw normalizeInvokeError(error); }
+  },
+  stopRealtime: () => ipcRenderer.invoke("realtime:stop"),
   getState: () => ipcRenderer.invoke("state:get") as Promise<DesktopState>,
   backendCall: async (method, params = {}, timeoutMs = 30_000) => {
     try {

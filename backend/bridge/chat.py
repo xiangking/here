@@ -393,6 +393,7 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         text or "[图片]",
         request_id=request_id,
         attachments=[path.name for path in paths],
+        context_character_name=name,
     )
     self.proactive.note_user_message()
     hooks.event("chat_start", {"request_id": request_id, "character_name": name})
@@ -410,6 +411,13 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         selected_character_names=[name],
         life_state=life_state,
     )
+    recent_voice = [item for item in self._history() if (
+        item.get("voice_mode") == "realtime" and item.get("context_character_name") == name
+    )][-12:]
+    if recent_voice:
+        from dataclasses import replace
+        transcript = "\n".join(f'{item["character_name"]}: {item["text"]}' for item in recent_voice)[-6000:]
+        context = replace(context, session_summary=f"{context.session_summary}\n最近的实时通话记录（事实参考）：\n{transcript}")
     raw = self.agent.chat(
         build_hermes_user_message(message_text),
         context=context,

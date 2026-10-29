@@ -29,6 +29,8 @@ import {
   isLocalAssetExtension,
 } from "../shared/asset-extensions";
 import { PythonSidecar } from "./python-sidecar";
+import { RealtimeGateway } from "./realtime-gateway";
+import { isApplicationUrl } from "./window-security";
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -38,6 +40,11 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const sidecar = new PythonSidecar();
+const realtimeGateway = new RealtimeGateway(
+  sidecar,
+  () => publish({ event: "realtime_stopped", payload: {} }),
+  message => publish({ event: "realtime_error", payload: { message: `实时对话保存失败：${message}` } }),
+);
 const MAX_LOCAL_FILE_TOKENS = 512;
 const localFiles = new Map<string, string>();
 let mainWindow: BrowserWindow | null = null;
@@ -164,6 +171,23 @@ function createWindow(): BrowserWindow {
   });
   window.setMenuBarVisibility(false);
   if (process.platform === "darwin") window.setWindowButtonVisibility(false);
+  const isAppUrl = (url: string) => isApplicationUrl(url, process.env.VITE_DEV_SERVER_URL, rendererEntry());
+  // The renderer is the only document allowed to drive this window or the IPC
+  // surface. Never follow in-window navigation away from the bundled app, and
+  // route external links to the system browser instead of the app frame.
+  const blockNavigation = (event: Electron.Event, url: string) => {
+    if (isAppUrl(url)) return;
+    event.preventDefault();
+    if (/^https?:/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+  };
+  window.webContents.on("will-navigate", blockNavigation);
+  window.webContents.on("will-redirect", blockNavigation);
+  window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAppUrl(url)) return { action: "allow" };
+    if (/^https?:/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+    return { action: "deny" };
+  });
   window.on("close", (event) => {
     if (!isQuitting && windowPreferences.close_to_tray) {
       event.preventDefault();
@@ -428,9 +452,45 @@ async function saveAsset(sourcePath: string): Promise<string> {
   return choice.filePath;
 }
 
+function isTrustedIpcSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame;
+  const mainFrame = mainWindow?.webContents.mainFrame;
+  if (!frame || !mainFrame) return false;
+  // Only the window's main frame may use the desktop bridge; preload scripts
+  // in any other frame or window stay isolated from these handlers.
+  if (frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId) return false;
+  return isApplicationUrl(frame.url, process.env.VITE_DEV_SERVER_URL, rendererEntry());
+}
+
+function assertTrustedIpcSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): void {
+  if (!isTrustedIpcSender(event)) throw new Error("拒绝来自非应用页面的调用。");
+}
+
+function handleIpc(
+  channel: string,
+  listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown,
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedIpcSender(event);
+    return listener(event, ...args);
+  });
+}
+
 function registerIpc(): void {
-  ipcMain.handle("state:get", async () => desktopState(await sidecar.request<BackendState>("get_state")));
-  ipcMain.handle("backend:call", async (_event, method: string, params = {}, timeoutMs = 30_000) => {
+  handleIpc("realtime:start", async () => {
+    const state = await sidecar.request<BackendState>("get_state");
+    if (state.config.system_config.voice_mode !== "realtime") throw new Error("请先切换到实时语音模式。");
+    if (process.platform === "darwin" && !await systemPreferences.askForMediaAccess("microphone")) {
+      await offerMicrophonePermission();
+      throw new Error("麦克风权限未开启。请在系统设置中允许 here。");
+    }
+    await sidecar.request("stop_asr");
+    await sidecar.request("stop_chat");
+    return realtimeGateway.start(state);
+  });
+  handleIpc("realtime:stop", () => realtimeGateway.stop());
+  handleIpc("state:get", async () => desktopState(await sidecar.request<BackendState>("get_state")));
+  handleIpc("backend:call", async (_event, method: string, params = {}, timeoutMs = 30_000) => {
     const allowed = new Set([
       "get_state", "save_config", "set_active_character", "chat", "stop_chat", "clear_history",
       "update_memory", "generate_image", "generate_realtime_sprite", "start_asr", "stop_asr", "save_messaging", "save_storage",
@@ -442,6 +502,11 @@ function registerIpc(): void {
       "create_character",
     ]);
     if (!allowed.has(method)) throw new Error(`Backend method not allowed: ${method}`);
+    if (method === "clear_history" || method === "revert_history") await realtimeGateway.resetConversationHistory();
+    if (["save_config", "set_active_character", "clear_history", "revert_history", "update_memory", "save_storage", "delete_character"].includes(method)) {
+      await realtimeGateway.stop();
+    }
+    if (method === "start_asr") await realtimeGateway.stop();
     const requestParams: Record<string, unknown> = params && typeof params === "object" && !Array.isArray(params)
       ? { ...(params as Record<string, unknown>) }
       : {};
@@ -468,19 +533,24 @@ function registerIpc(): void {
       throw error;
     }
   });
-  ipcMain.handle("config:save", async (_event, config: Record<string, unknown>) => {
+  handleIpc("config:save", async (_event, config: Record<string, unknown>) => {
+    const system = config.system_config as Record<string, unknown> | undefined;
+    if (config.api_config || config.characters || (system?.voice_mode && system.voice_mode !== backendState?.config.system_config.voice_mode)) {
+      await realtimeGateway.stop();
+    }
     const state = await sidecar.request<BackendState>("save_config", config, 60_000);
     backendState = state;
     refreshTrayMenu();
     scheduleScreenContext();
     return desktopState(state);
   });
-  ipcMain.handle("character:set-active", async (_event, name: string) => {
+  handleIpc("character:set-active", async (_event, name: string) => {
+    await realtimeGateway.stop();
     const state = await sidecar.request<BackendState>("set_active_character", { name }, 60_000);
     backendState = state;
     return desktopState(state);
   });
-  ipcMain.handle("chat:send", async (_event, request) => {
+  handleIpc("chat:send", async (_event, request) => {
     void sidecar.request("chat", {
       request_id: request.requestId,
       text: request.text,
@@ -491,19 +561,22 @@ function registerIpc(): void {
       payload: { request_id: request.requestId, message: error.message },
     }));
   });
-  ipcMain.handle("chat:stop", () => sidecar.request("stop_chat"));
-  ipcMain.handle("images:choose", chooseImages);
-  ipcMain.handle("screenshots:capture", (_event, displayIds?: unknown) =>
+  handleIpc("chat:stop", () => sidecar.request("stop_chat"));
+  handleIpc("images:choose", chooseImages);
+  handleIpc("screenshots:capture", (_event, displayIds?: unknown) =>
     captureScreenshots(Array.isArray(displayIds) ? displayIds.map(String) : []));
-  ipcMain.handle("files:choose", (_event, kind: string) => chooseFiles(kind));
-  ipcMain.handle("path:open", async (_event, path: string) => shell.openPath(path));
-  ipcMain.handle("asset:save", (_event, sourcePath: string) => saveAsset(sourcePath));
-  ipcMain.handle("history:clear", () => sidecar.request("clear_history"));
-  ipcMain.handle("history:copy", async () => {
+  handleIpc("files:choose", (_event, kind: string) => chooseFiles(kind));
+  handleIpc("path:open", async (_event, path: string) => shell.openPath(path));
+  handleIpc("asset:save", (_event, sourcePath: string) => saveAsset(sourcePath));
+  handleIpc("history:clear", async () => {
+    await realtimeGateway.resetConversationHistory();
+    return sidecar.request("clear_history");
+  });
+  handleIpc("history:copy", async () => {
     const state = await sidecar.request<BackendState>("get_state");
     clipboard.writeText(state.history.map((item) => `${item.character_name}: ${item.text}`).join("\n"));
   });
-  ipcMain.handle("legacy:import", async (): Promise<LegacyImportReport | null> => {
+  handleIpc("legacy:import", async (): Promise<LegacyImportReport | null> => {
     if (!mainWindow) return null;
     const choice = await dialog.showOpenDialog(mainWindow, {
       title: "选择旧版 here 仓库或 .local/here 数据目录",
@@ -513,7 +586,7 @@ function registerIpc(): void {
     if (choice.canceled || !choice.filePaths[0]) return null;
     return await sidecar.request("import_legacy", { source_path: choice.filePaths[0] }, 120_000);
   });
-  ipcMain.handle("codex-pet:import", async () => {
+  handleIpc("codex-pet:import", async () => {
     if (!mainWindow) return null;
     const choice = await dialog.showOpenDialog(mainWindow, {
       title: "选择 Codex Pet 目录",
@@ -523,7 +596,7 @@ function registerIpc(): void {
     if (choice.canceled || !choice.filePaths[0]) return null;
     return await sidecar.request("import_codex_pet", { path: choice.filePaths[0] }, 120_000);
   });
-  ipcMain.handle("local-file:url", async (_event, path: string) => {
+  handleIpc("local-file:url", async (_event, path: string) => {
     if (!isLocalAssetExtension(extname(path)) || !(await stat(path)).isFile()) {
       throw new Error("Unsupported local asset.");
     }
@@ -531,7 +604,7 @@ function registerIpc(): void {
     rememberLocalFile(token, path);
     return `here-local://asset/${token}`;
   });
-  ipcMain.handle("window:action", (_event, action: string) => {
+  handleIpc("window:action", (_event, action: string) => {
     if (!mainWindow) return false;
     if (action === "minimize") mainWindow.minimize();
     if (action === "hide") mainWindow.hide();
@@ -543,7 +616,8 @@ function registerIpc(): void {
     }
     return mainWindow.isAlwaysOnTop();
   });
-  ipcMain.on("window:ignore-mouse", (_event, ignore: boolean, forward = true) => {
+  ipcMain.on("window:ignore-mouse", (event, ignore: boolean, forward = true) => {
+    if (!isTrustedIpcSender(event)) return;
     mainWindow?.setIgnoreMouseEvents(Boolean(ignore), { forward: Boolean(forward) });
   });
 }
@@ -559,6 +633,18 @@ app.whenReady().then(async () => {
     return new Response(response.body, { status: response.status, headers });
   });
   registerIpc();
+  // Treat only this app's own authenticated loopback connection as a native client.
+  // Packaged file:// renderers have an opaque Origin rejected by the Gateway.
+  const { session } = await import("electron");
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://127.0.0.1:*/*"] }, (details, callback) => {
+    const token = details.webContentsId === mainWindow?.webContents.id ? realtimeGateway.authorizeRequest(details.url) : undefined;
+    const headers = { ...details.requestHeaders };
+    if (token) {
+      for (const key of Object.keys(headers)) if (key.toLowerCase() === "origin") delete headers[key];
+      headers.Authorization = `Bearer ${token}`;
+    }
+    callback({ requestHeaders: headers });
+  });
   sidecar.on("event", publish);
   backendState = await sidecar.start();
   scheduleScreenContext();
@@ -571,11 +657,18 @@ app.whenReady().then(async () => {
   app.quit();
 });
 
-app.on("before-quit", () => {
+let shutdownComplete = false;
+app.on("before-quit", (event) => {
   isQuitting = true;
   stopScreenContext();
   persistWindowState();
-  sidecar.stop();
+  if (shutdownComplete) return;
+  event.preventDefault();
+  void realtimeGateway.stop().finally(() => {
+    shutdownComplete = true;
+    sidecar.stop();
+    app.quit();
+  });
 });
 
 app.on("window-all-closed", () => {

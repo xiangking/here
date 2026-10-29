@@ -10,6 +10,9 @@ let templates: Array<{ pattern: RegExp; names: string[]; target: string }> = [];
 
 const manual: Record<Exclude<LocaleCode, "zh_CN">, Record<string, string>> = {
   en: {
+    "语音模式": "Voice mode", "实时语音": "Realtime voice", "实时模型": "Realtime model", "音色": "Voice", "服务地址": "Service URL",
+    "DashScope API 密钥": "DashScope API key", "默认 DashScope 服务": "Default DashScope service",
+    "连接中": "Connecting", "倾听中": "Listening", "思考中": "Thinking", "说话中": "Speaking",
     "设置": "Settings", "通用": "General", "语音": "Voice", "图像": "Images", "主动联系": "Proactive contact",
     "消息平台": "Messaging", "角色": "Character", "状态立绘": "State sprites", "记忆": "Memory", "存储": "Storage", "选择": "Choose",
     "关闭": "Close", "保存": "Save", "取消": "Cancel", "发送": "Send", "最小化": "Minimize", "置顶": "Pin",
@@ -41,6 +44,9 @@ const manual: Record<Exclude<LocaleCode, "zh_CN">, Record<string, string>> = {
     "保存设置": "Save settings", "替换素材": "Replace asset", "清空": "Clear", "添加自定义素材": "Add custom asset",
   },
   ja: {
+    "语音模式": "音声モード", "实时语音": "リアルタイム音声", "实时模型": "リアルタイムモデル", "音色": "声", "服务地址": "サービス URL",
+    "DashScope API 密钥": "DashScope API キー", "默认 DashScope 服务": "既定の DashScope サービス",
+    "连接中": "接続中", "倾听中": "聞いています", "思考中": "考えています", "说话中": "話しています",
     "设置": "設定", "通用": "一般", "语音": "音声", "图像": "画像", "主动联系": "プロアクティブ連絡", "消息平台": "メッセージ",
     "角色": "キャラクター", "状态立绘": "状態立ち絵", "记忆": "メモリ", "存储": "ストレージ", "选择": "選択", "关闭": "閉じる", "保存": "保存",
     "取消": "キャンセル", "发送": "送信", "最小化": "最小化", "置顶": "最前面", "隐藏到后台": "バックグラウンドに隠す",
@@ -70,6 +76,9 @@ const manual: Record<Exclude<LocaleCode, "zh_CN">, Record<string, string>> = {
     "保存设置": "設定を保存", "替换素材": "素材を置換", "清空": "クリア", "添加自定义素材": "カスタム素材を追加",
   },
   ko: {
+    "语音模式": "음성 모드", "实时语音": "실시간 음성", "实时模型": "실시간 모델", "音色": "음성", "服务地址": "서비스 URL",
+    "DashScope API 密钥": "DashScope API 키", "默认 DashScope 服务": "기본 DashScope 서비스",
+    "连接中": "연결 중", "倾听中": "듣는 중", "思考中": "생각 중", "说话中": "말하는 중",
     "设置": "설정", "通用": "일반", "语音": "음성", "图像": "이미지", "主动联系": "능동 연락", "消息平台": "메시지 플랫폼",
     "角色": "캐릭터", "状态立绘": "상태 스프라이트", "记忆": "메모리", "存储": "저장소", "选择": "선택", "关闭": "닫기", "保存": "저장", "取消": "취소",
     "发送": "보내기", "最小化": "최소화", "置顶": "고정", "隐藏到后台": "백그라운드로 숨기기", "对话记录": "대화 기록",
