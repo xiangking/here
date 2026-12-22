@@ -164,11 +164,19 @@ def _parse_dotenv_line(line: str) -> tuple[str, str] | None:
     if not all(ch.isalnum() or ch == "_" for ch in key):
         return None
     value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+    if value[:1] in ("'", '"'):
+        # 带引号的值：找到配对的收尾引号，其后的注释一律丢弃。
+        # 原来的实现只在整串首尾都是同一引号时才去引号，KEY="sk-1"  # note
+        # 会走非引号分支，把引号字符留在 key 里导致鉴权失败。
         quote = value[0]
-        value = value[1:-1]
-        if quote == '"':
-            value = value.replace("\\n", "\n").replace('\\"', '"')
+        end = value.find(quote, 1)
+        if end != -1:
+            inner = value[1:end]
+            value = (
+                inner.replace("\\n", "\n").replace('\\"', '"') if quote == '"' else inner
+            )
+        else:
+            value = value[1:].rstrip()
     else:
         hash_idx = value.find(" #")
         if hash_idx != -1:
@@ -183,12 +191,15 @@ def _load_dotenv_files() -> None:
     原先会静默跳过。调用点也已挪到 install_user_python_packages_path() 之后，
     使用户 site-packages 里的安装同样生效。
     """
+    # 已有的真实环境变量优先级最高；文件之间 .env.local 覆盖 .env。
+    preset_keys = set(os.environ)
     for name in (".env", ".env.local"):
         p = project_root / name
         if not p.is_file():
             continue
         try:
-            text = p.read_text(encoding="utf-8")
+            # utf-8-sig 吃掉可能存在的 BOM，否则首个 key 会带 \ufeff 被整行忽略。
+            text = p.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):
             continue
         for line in text.splitlines():
@@ -196,9 +207,9 @@ def _load_dotenv_files() -> None:
             if parsed is None:
                 continue
             key, value = parsed
-            # 与 python-dotenv 的 override=False 保持一致：不覆盖已有变量。
-            if key not in os.environ:
-                os.environ[key] = value
+            if key in preset_keys:
+                continue
+            os.environ[key] = value
 
 
 def run_desktop_app():

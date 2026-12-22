@@ -12,6 +12,23 @@ def _clean_url(url: str, default: str) -> str:
     return text.rstrip("/") if text else default.rstrip("/")
 
 
+# 只有在 base_url 确实指向某厂商时才读取它的环境变量。
+# 原来的 OPENAI_API_KEY -> SILICONFLOW_API_KEY -> API_KEY 无条件回退会把
+# OpenAI 密钥当作 Bearer 发往第三方端点（评审 High）。
+_HOST_ENV_KEYS = (
+    ("openai.com", "OPENAI_API_KEY"),
+    ("siliconflow", "SILICONFLOW_API_KEY"),
+)
+
+
+def _env_key_for_host(base_url: str) -> str:
+    host = str(base_url or "").lower()
+    for marker, env_name in _HOST_ENV_KEYS:
+        if marker in host:
+            return os.environ.get(env_name, "")
+    return ""
+
+
 def _raise_missing_secret(name: str, env_name: str) -> None:
     raise RuntimeError(f"{name} requires an API key. Set it in tts_extra_configs or ${env_name}.")
 
@@ -140,16 +157,12 @@ class OpenAITTSAdapter(TTSAdapter):
         timeout: int = 60,
         **_ignored,
     ):
-        self.api_key = (
-            api_key
-            or os.environ.get("OPENAI_API_KEY", "")
-            or os.environ.get("SILICONFLOW_API_KEY", "")
-            or os.environ.get("API_KEY", "")
-        )
         self.model = model or "gpt-4o-mini-tts"
         self.voice = voice or "alloy"
         self.response_format = (response_format or "mp3").lstrip(".")
         self.base_url = _clean_url(base_url, "https://api.openai.com/v1")
+        # 先定 base_url，再按它决定可读哪个环境变量，避免跨供应商复用密钥。
+        self.api_key = str(api_key or _env_key_for_host(self.base_url) or "").strip()
         self.timeout = int(timeout or 60)
 
     @classmethod

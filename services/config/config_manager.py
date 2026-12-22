@@ -523,13 +523,17 @@ class ConfigManager:
         provider = str(getattr(api, "internal_agent_provider", "") or "").strip()
         model = str(getattr(api, "internal_agent_model", "") or "").strip()
 
-        # Profile 覆盖：当 agent_profile 指向有效档案且对应字段未显式填写时使用档案值
+        # Profile 覆盖：base_url 与 api_key 必须成对来自同一来源。
+        # schema 里 internal_agent_base_url 默认就是 OpenAI 地址，若仅按「显式字段为空」
+        # 判断，档案的 base_url 永远进不来，却会把档案的 key 配到 OpenAI 端点上；
+        # 反过来，档案只有 base_url 没有 key 时，也不能让下游的 OPENAI_API_KEY 回退
+        # 把 OpenAI 密钥发往第三方主机。因此只在档案 url + key 都齐全时整体采用。
         profile = self.resolve_provider_profile(getattr(api, "agent_profile", ""))
-        if profile:
-            if not explicit_url:
-                explicit_url = profile["base_url"]
-            if not explicit_key:
-                explicit_key = profile["api_key"]
+        profile_url = str((profile or {}).get("base_url") or "").strip()
+        profile_key = str((profile or {}).get("api_key") or "").strip()
+        if profile_url and profile_key:
+            explicit_url = profile_url
+            explicit_key = profile_key
 
         return {
             "provider": provider,
@@ -615,16 +619,25 @@ class ConfigManager:
         if cls is None:
             return out
 
-        # Profile 注入：如果 tts_profile 指向有效档案，注入 base_url 和 api_key
-        profile = self.resolve_provider_profile(getattr(self.config.api_config, "tts_profile", ""))
-        if profile:
-            if profile["base_url"] and not out.get("base_url"):
-                out["base_url"] = profile["base_url"]
-            if profile["api_key"] and not out.get("api_key"):
-                out["api_key"] = profile["api_key"]
-
+        # 先合并扩展配置，但跳过空值：extra 里的 base_url: '' / api_key: '' 这类占位
+        # 不应把后面注入的档案值覆盖成空串。
         extra = self.get_adapter_extra_config("tts", slug)
-        out.update(filter_kwargs_for_ctor(cls, extra))
+        for key, value in filter_kwargs_for_ctor(cls, extra).items():
+            if value is None or value == "":
+                continue
+            out[key] = value
+
+        # Profile 注入：只有 OpenAI-compatible 的 openai-tts 才接受档案的 base_url/api_key。
+        # 注入到 ElevenLabs / MiniMax / Fish Audio 等于把共享凭据发到别家端点。
+        if slug == "openai-tts":
+            profile = self.resolve_provider_profile(
+                getattr(self.config.api_config, "tts_profile", "")
+            )
+            if profile:
+                if profile["base_url"] and not out.get("base_url"):
+                    out["base_url"] = profile["base_url"]
+                if profile["api_key"] and not out.get("api_key"):
+                    out["api_key"] = profile["api_key"]
         return out
 
     def merged_t2i_factory_kwargs(self, adapter_name: str, base_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -637,16 +650,23 @@ class ConfigManager:
         if cls is None:
             return out
 
-        # Profile 注入：如果 t2i_profile 指向有效档案，注入 api_url 和 api_key
-        profile = self.resolve_provider_profile(getattr(self.config.api_config, "t2i_profile", ""))
-        if profile:
-            if profile["base_url"] and not out.get("api_url"):
-                out["api_url"] = profile["base_url"]
-            if profile["api_key"] and not out.get("api_key"):
-                out["api_key"] = profile["api_key"]
-
+        # 同样跳过 extra 里的空值，避免把已注入的档案字段覆盖成空串。
         extra = self.get_adapter_extra_config("t2i", name)
-        out.update(filter_kwargs_for_ctor(cls, extra))
+        for key, value in filter_kwargs_for_ctor(cls, extra).items():
+            if value is None or value == "":
+                continue
+            out[key] = value
+
+        # Profile 注入：只有 OpenAI-compatible 的 openai-gpt-image 才使用 t2i_profile。
+        if name == "openai-gpt-image":
+            profile = self.resolve_provider_profile(
+                getattr(self.config.api_config, "t2i_profile", "")
+            )
+            if profile:
+                if profile["base_url"] and not out.get("api_url"):
+                    out["api_url"] = profile["base_url"]
+                if profile["api_key"] and not out.get("api_key"):
+                    out["api_key"] = profile["api_key"]
         return out
 
     def get_base_font_size(self) -> int:

@@ -190,3 +190,129 @@ def test_save_drops_profile_missing_base_url(tmp_path, monkeypatch):
         "base_url": "https://good.example.com/v1",
         "api_key": "sk-y",
     }
+
+def test_agent_profile_overrides_default_openai_url_as_a_pair(tmp_path, monkeypatch):
+    """agent_profile 的 base_url 与 key 必须同时生效。
+
+    默认 api.yaml / schema 里 internal_agent_base_url 就是 OpenAI 地址，
+    旧实现只在「显式字段为空」时才用档案 URL，结果档案 key 会被配到 OpenAI 端点。
+    """
+    manager = _boot_manager(
+        tmp_path,
+        monkeypatch,
+        {
+            "internal_agent_base_url": "https://api.openai.com/v1",
+            "internal_agent_api_key": "",
+            "agent_profile": "siliconflow",
+            "provider_profiles": {
+                "siliconflow": {
+                    "base_url": "https://api.siliconflow.cn/v1",
+                    "api_key": "sk-siliconflow",
+                }
+            },
+        },
+    )
+
+    cfg = manager.get_internal_agent_config()
+
+    assert cfg["base_url"] == "https://api.siliconflow.cn/v1"
+    assert cfg["api_key"] == "sk-siliconflow"
+
+
+def test_agent_profile_without_key_never_mixes_sources(tmp_path, monkeypatch):
+    """档案只有 URL 没有 key 时，不能返回「第三方 URL + 空 key」让下游回退到 OpenAI 密钥。"""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-should-not-leak")
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    manager = _boot_manager(
+        tmp_path,
+        monkeypatch,
+        {
+            "internal_agent_base_url": "https://api.openai.com/v1",
+            "agent_profile": "siliconflow",
+            "provider_profiles": {
+                "siliconflow": {"base_url": "https://api.siliconflow.cn/v1", "api_key": ""}
+            },
+        },
+    )
+
+    cfg = manager.get_internal_agent_config()
+
+    assert cfg["base_url"] == "https://api.openai.com/v1"
+    assert cfg["api_key"] == ""
+
+
+def test_tts_profile_only_injected_into_openai_tts(tmp_path, monkeypatch):
+    """共享档案凭据不能注入到 ElevenLabs 等其它厂商适配器。"""
+    manager = _boot_manager(
+        tmp_path,
+        monkeypatch,
+        {
+            "tts_profile": "siliconflow",
+            "provider_profiles": {
+                "siliconflow": {
+                    "base_url": "https://api.siliconflow.cn/v1",
+                    "api_key": "sk-siliconflow",
+                }
+            },
+        },
+    )
+
+    other = manager.merged_tts_factory_kwargs("elevenlabs", {})
+    assert "base_url" not in other
+    assert "api_key" not in other
+
+    openai_like = manager.merged_tts_factory_kwargs("openai-tts", {})
+    assert openai_like["base_url"] == "https://api.siliconflow.cn/v1"
+    assert openai_like["api_key"] == "sk-siliconflow"
+
+
+def test_empty_extra_values_do_not_override_profile(tmp_path, monkeypatch):
+    """extra_configs 里的空串占位不能把已注入的档案值覆盖成空。"""
+    manager = _boot_manager(
+        tmp_path,
+        monkeypatch,
+        {
+            "tts_profile": "siliconflow",
+            "tts_extra_configs": {
+                "openai-tts": {"base_url": "", "api_key": "", "voice": "FunAudioLLM/x"}
+            },
+            "provider_profiles": {
+                "siliconflow": {
+                    "base_url": "https://api.siliconflow.cn/v1",
+                    "api_key": "sk-siliconflow",
+                }
+            },
+        },
+    )
+
+    kwargs = manager.merged_tts_factory_kwargs("openai-tts", {})
+
+    assert kwargs["base_url"] == "https://api.siliconflow.cn/v1"
+    assert kwargs["api_key"] == "sk-siliconflow"
+    # 非空的普通配置仍然生效
+    assert kwargs["voice"] == "FunAudioLLM/x"
+
+
+def test_t2i_profile_only_injected_into_openai_gpt_image(tmp_path, monkeypatch):
+    manager = _boot_manager(
+        tmp_path,
+        monkeypatch,
+        {
+            "t2i_profile": "siliconflow",
+            "provider_profiles": {
+                "siliconflow": {
+                    "base_url": "https://api.siliconflow.cn/v1",
+                    "api_key": "sk-siliconflow",
+                }
+            },
+        },
+    )
+
+    other = manager.merged_t2i_factory_kwargs("image-api", {})
+    assert "api_url" not in other
+    assert "api_key" not in other
+
+    injected = manager.merged_t2i_factory_kwargs("openai-gpt-image", {})
+    assert injected["api_url"] == "https://api.siliconflow.cn/v1"
+    assert injected["api_key"] == "sk-siliconflow"
+

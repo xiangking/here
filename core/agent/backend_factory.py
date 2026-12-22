@@ -60,8 +60,13 @@ def create_agent_backend(
 ):
     api = getattr(getattr(config_manager, "config", None), "api_config", None)
     requested = normalize_agent_backend(getattr(api, "agent_backend", None))
+    agent_profile = str(getattr(api, "agent_profile", "") or "").strip()
     selected = requested
-    if requested in {AUTO_AGENT_BACKEND, HERMES_AGENT_BACKEND}:
+    if requested == AUTO_AGENT_BACKEND and agent_profile:
+        # 用户显式把 agent 绑到了某个档案：auto 不能再静默选 Hermes，
+        # 否则 agent_profile 永远不生效（评审 Medium）。
+        selected = INTERNAL_AGENT_BACKEND
+    elif requested in {AUTO_AGENT_BACKEND, HERMES_AGENT_BACKEND}:
         selected = HERMES_AGENT_BACKEND if hermes_agent_available() else INTERNAL_AGENT_BACKEND
 
     backend_cls = {
