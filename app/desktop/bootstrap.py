@@ -148,22 +148,64 @@ def _t2i_base_kwargs(config: ConfigManager, provider: str) -> dict[str, str]:
     return {}
 
 
+def _parse_dotenv_line(line: str) -> tuple[str, str] | None:
+    """解析一行 KEY=VALUE；空白、注释与非法行返回 None。"""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    if stripped.startswith("export "):
+        stripped = stripped[len("export "):].lstrip()
+    key, sep, value = stripped.partition("=")
+    if not sep:
+        return None
+    key = key.strip()
+    if not key or not (key[0].isalpha() or key[0] == "_"):
+        return None
+    if not all(ch.isalnum() or ch == "_" for ch in key):
+        return None
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        quote = value[0]
+        value = value[1:-1]
+        if quote == '"':
+            value = value.replace("\\n", "\n").replace('\\"', '"')
+    else:
+        hash_idx = value.find(" #")
+        if hash_idx != -1:
+            value = value[:hash_idx].rstrip()
+    return key, value
+
+
 def _load_dotenv_files() -> None:
-    """Load .env / .env.local from the project root into os.environ (if present)."""
-    try:
-        from dotenv import load_dotenv
-    except ImportError:
-        return
+    """Load .env / .env.local from the project root into os.environ (if present).
+
+    改用内置解析器而非可选的 python-dotenv：部分安装 / 打包模式不带该包时
+    原先会静默跳过。调用点也已挪到 install_user_python_packages_path() 之后，
+    使用户 site-packages 里的安装同样生效。
+    """
     for name in (".env", ".env.local"):
         p = project_root / name
-        if p.is_file():
-            load_dotenv(p, override=False)
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in text.splitlines():
+            parsed = _parse_dotenv_line(line)
+            if parsed is None:
+                continue
+            key, value = parsed
+            # 与 python-dotenv 的 override=False 保持一致：不覆盖已有变量。
+            if key not in os.environ:
+                os.environ[key] = value
 
 
 def run_desktop_app():
-    _load_dotenv_files()
     app_paths = get_app_paths()
+    # 先装好用户 site-packages，再读 .env：这样用户目录里安装的依赖对后续配置解析可见。
     install_user_python_packages_path(app_paths)
+    _load_dotenv_files()
     seed_defaults(app_paths)
     config = ConfigManager()
     from services.i18n import init_i18n, tr as tr_i18n

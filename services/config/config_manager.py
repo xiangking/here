@@ -411,9 +411,27 @@ class ConfigManager:
         current_api_config.tts_split_enabled = bool(tts_split_enabled)
         current_api_config.tts_max_sentence_length = int(tts_max_sentence_length)
 
-        # Provider Profiles
+        # Provider Profiles：保存前校验并归一化为 ProviderProfile，避免存原始 dict 后
+        # 同进程解析时拿不到 base_url 等结构化字段。
         if provider_profiles is not None:
-            current_api_config.provider_profiles = dict(provider_profiles)
+            from services.config.schema import ProviderProfile
+            normalized_profiles = {}
+            for pname, pdata in (provider_profiles or {}).items():
+                pname = str(pname or "").strip()
+                if not pname:
+                    continue
+                if isinstance(pdata, ProviderProfile):
+                    normalized_profiles[pname] = pdata
+                    continue
+                if not isinstance(pdata, dict):
+                    continue
+                try:
+                    normalized_profiles[pname] = ProviderProfile(**pdata)
+                except Exception:
+                    # 校验失败（例如缺 base_url）的档案直接丢弃：写进配置只会让
+                    # 同进程 resolve_provider_profile() 拿到缺字段的半成品。
+                    continue
+            current_api_config.provider_profiles = normalized_profiles
         if agent_profile is not None:
             current_api_config.agent_profile = str(agent_profile or "").strip()
         if tts_profile is not None:
@@ -536,16 +554,16 @@ class ConfigManager:
         base_url = str(getattr(profile, "base_url", "") or "").strip()
         api_key = str(getattr(profile, "api_key", "") or "").strip()
 
+        # 只在档案自身的 api_key_env / 档案名猜测的环境变量里取 key。
+        # 不再回退到 OPENAI_API_KEY：非 OpenAI 档案（例如 siliconflow）
+        # 会把 OpenAI 密钥误发往第三方端点，属于密钥泄漏风险。
         if not api_key:
             env_name = str(getattr(profile, "api_key_env", "") or "").strip()
             if env_name:
                 api_key = _os.environ.get(env_name, "")
             if not api_key:
-                # 回退：从档案名猜测环境变量 SILICONFLOW_API_KEY / OPENAI_API_KEY …
                 guessed_env = name.upper().replace("-", "_").replace(" ", "_") + "_API_KEY"
                 api_key = _os.environ.get(guessed_env, "")
-            if not api_key:
-                api_key = _os.environ.get("OPENAI_API_KEY", "")
 
         return {"base_url": base_url, "api_key": api_key}
 
