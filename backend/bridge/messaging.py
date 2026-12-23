@@ -73,6 +73,9 @@ def list_models(self, payload: dict[str, Any]) -> dict[str, Any]:
 
     base_url = str(payload.get("base_url") or "").strip().rstrip("/")
     api_key = str(payload.get("api_key") or "").strip() or "unused"
+    profile = self.config.resolve_provider_profile(payload.get("agent_profile", ""))
+    if profile.get("base_url") and profile.get("api_key"):
+        base_url, api_key = profile["base_url"], profile["api_key"]
     client = OpenAI(api_key=api_key, base_url=base_url or None)
     models = sorted(
         str(model.id)

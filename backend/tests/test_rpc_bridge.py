@@ -564,6 +564,12 @@ class RpcBridgeTests(unittest.TestCase):
             character.emotion_tags = "立绘 1：中立\n立绘 2：开心"
             self.backend.config.save_characters_config()
 
+            with patch.object(self.backend.config, "save_characters_config", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    self.backend.delete_character_sprite({"character_name": character.name, "index": 0})
+            self.assertTrue(first.is_file())
+            self.assertTrue(first_voice.is_file())
+            self.assertEqual(len(character.sprites), 2)
             response = self.backend.delete_character_sprite({"character_name": character.name, "index": 0})
             saved = next(item for item in response["config"]["characters"] if item["name"] == character.name)
             self.assertEqual(len(saved["sprites"]), 1)

@@ -1,9 +1,7 @@
 """Validate a settings draft before publishing it to the running backend."""
 from __future__ import annotations
 
-import os
-import tempfile
-from pathlib import Path
+from infrastructure.atomic_files import rollback_files
 
 from core.delivery.messaging.config import MessagingConfig
 from infrastructure.asset_paths import validate_sprite_prefix
@@ -37,15 +35,6 @@ def _characters(current, rows):
     if ids != set(owners):
         raise ValueError("角色列表已更新，请重新打开设置。")
     return result
-
-
-def _restore(path: Path, before: bytes | None):
-    if before is None:
-        path.unlink(missing_ok=True)
-    elif not path.is_file() or path.read_bytes() != before:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            f.write(before)
-        os.replace(f.name, path)
 
 
 def save_settings(backend, payload):
@@ -91,7 +80,6 @@ def save_settings(backend, payload):
     messaging_path = backend.paths.config_dir / "messaging.yaml"
     if messaging is not None:
         files.add(messaging_path)
-    before = {path: path.read_bytes() if path.exists() else None for path in files}
     runtime_fields = ("voice_language", "asr_provider", "asr_language", "chat_delivery_channel",
                       "proactive_contact_enabled", "active_character_name")
     restart = storage or api_changed or characters_changed or messaging is not None or any(
@@ -99,29 +87,28 @@ def save_settings(backend, payload):
     )
     reloading = False
     try:
-        for edit in edits:
-            write = backend.memory.write_user_profile if edit["kind"] == "user" else backend.memory.write_character_memories
-            write(edit["character_name"], edit["entries"])
-        if save_api:
-            config.api_config = api
-            manager.save_api_config()
-        if system_changed:
-            config.system_config = system
-            manager.save_system_config()
-        if characters_changed:
-            config.characters = characters
-            manager.save_characters_config()
-        if messaging is not None:
-            manager._save_single_config(messaging_path, transform(messaging, encrypt=True))
-        if storage:
-            backend.save_storage(storage, reload=False)
-        if restart:
-            reloading = True
-            backend.reload_runtime()
-        return backend.state()
+        with rollback_files(files):
+            for edit in edits:
+                write = backend.memory.write_user_profile if edit["kind"] == "user" else backend.memory.write_character_memories
+                write(edit["character_name"], edit["entries"])
+            if save_api:
+                config.api_config = api
+                manager.save_api_config()
+            if system_changed:
+                config.system_config = system
+                manager.save_system_config()
+            if characters_changed:
+                config.characters = characters
+                manager.save_characters_config()
+            if messaging is not None:
+                manager._save_single_config(messaging_path, transform(messaging, encrypt=True))
+            if storage:
+                backend.save_storage(storage, reload=False)
+            if restart:
+                reloading = True
+                backend.reload_runtime()
+            return backend.state()
     except Exception:
-        for path, data in before.items():
-            _restore(path, data)
         if reloading:
             backend.reload_runtime()
         else:

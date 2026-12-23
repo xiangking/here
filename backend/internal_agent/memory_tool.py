@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from infrastructure.atomic_files import replace_text
+from internal_agent.context import memory_lock
 from internal_agent.memory import ENTRY_DELIMITER, bullet_items, read_text
 
 
@@ -61,6 +63,11 @@ def run(
         return _dump(False, error="Invalid target. Use 'memory' or 'user'.")
 
     path = _path_for_target(Path(memory_home).expanduser(), target)
+    with memory_lock:
+        return _edit(path, action, target, content, old_text)
+
+
+def _edit(path, action, target, content, old_text):
     entries = _read_entries(path)
     action = str(action or "").strip().lower()
     content = str(content or "").strip()
@@ -112,7 +119,7 @@ def _write_entries(path: Path, entries: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     clean = _dedupe(entries)
     body = ENTRY_DELIMITER.join(clean)
-    path.write_text(body + ("\n" if body else ""), encoding="utf-8")
+    replace_text(path, body + ("\n" if body else ""))
 
 
 def _find_entry(entries: list[str], needle: str) -> int:

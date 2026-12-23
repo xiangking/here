@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from internal_agent.context import memory_lock
 from bridge import hooks
 from bridge.deps import (
     DeliveryCapabilityProbe,
@@ -55,7 +56,7 @@ def state(self) -> dict[str, Any]:
 def save_config(self, payload: dict[str, Any]) -> dict[str, Any]:
     from bridge.settings import save_settings
 
-    with self.history_lock:
+    with self.history_lock, memory_lock:
         return save_settings(self, payload)
 
 
@@ -72,7 +73,7 @@ def update_memory(self, payload: dict[str, Any]) -> dict[str, Any]:
     name = str(payload.get("character_name") or self.config.resolve_active_character_name())
     kind = str(payload.get("kind") or "character")
     entries = [str(item).strip() for item in payload.get("entries", []) if str(item).strip()]
-    with self.history_lock:
+    with self.history_lock, memory_lock:
         expected = payload.get("expected_entries")
         read = self.memory.read_user_profile if kind == "user" else self.memory.read_character_memories
         if expected is not None and read(name) != expected:

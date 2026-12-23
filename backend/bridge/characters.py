@@ -398,6 +398,30 @@ def delete_character_sprite(self, payload: dict[str, Any]) -> dict[str, Any]:
         lambda text: resolve_character_asset_path(text, self.paths),
         skip=(name, index),
     )
+    original_tags = character.emotion_tags
+    character.sprites.pop(index)
+    # Keep numbered emotion notes aligned with the sprite list.
+    tags = str(character.emotion_tags or "").splitlines()
+    if tags and 0 <= index < len(tags):
+        del tags[index]
+        normalized: list[str] = []
+        for number, line in enumerate(tags, start=1):
+            if "：" in line:
+                detail = line.split("：", 1)[1].strip()
+            elif ":" in line:
+                detail = line.split(":", 1)[1].strip()
+            else:
+                detail = line.strip()
+            normalized.append(f"立绘 {number}：{detail}" if detail else f"立绘 {number}：")
+        character.emotion_tags = "\n".join(normalized)
+    try:
+        self.config.save_characters_config()
+    except Exception:
+        character.sprites.insert(index, sprite)
+        character.emotion_tags = original_tags
+        raise
+
+    # Only reclaim unreferenced files once the updated roster is durable.
     referenced_values = [raw.get("path"), *(raw.get("frames") or []), raw.get("spritesheet_path"), raw.get("voice_path")]
     for candidate in referenced_values:
         if not candidate or asset_root is None:
@@ -421,22 +445,6 @@ def delete_character_sprite(self, payload: dict[str, Any]) -> dict[str, Any]:
                     voice.unlink(missing_ok=True)
         except (OSError, RuntimeError, ValueError):
             pass
-    character.sprites.pop(index)
-    # Keep numbered emotion notes aligned with the sprite list.
-    tags = str(character.emotion_tags or "").splitlines()
-    if tags and 0 <= index < len(tags):
-        del tags[index]
-        normalized: list[str] = []
-        for number, line in enumerate(tags, start=1):
-            if "：" in line:
-                detail = line.split("：", 1)[1].strip()
-            elif ":" in line:
-                detail = line.split(":", 1)[1].strip()
-            else:
-                detail = line.strip()
-            normalized.append(f"立绘 {number}：{detail}" if detail else f"立绘 {number}：")
-        character.emotion_tags = "\n".join(normalized)
-    self.config.save_characters_config()
     return self.state()
 
 

@@ -54,6 +54,28 @@ class RealtimeBridgeTests(unittest.TestCase):
             realtime.realtime_memory(self.backend, {"changes": [{"document": "memory", "edits": [{"old_text": "likes tea", "new_text": "likes coffee"}]}]})
         self.assertEqual(self.backend.memory.read_character_memories("Alice"), ["likes tea", "likes tea", "likes music"])
 
+    def test_second_document_io_failure_rolls_back_first_write(self):
+        memory = self.backend.memory
+        memory.write_user_profile("Alice", ["original"])
+        with patch.object(memory, "write_character_memories", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                realtime.realtime_memory(self.backend, {"changes": [
+                    {"document": "user", "append": "update"},
+                    {"document": "memory", "append": "more"},
+                ]})
+        self.assertEqual(memory.read_user_profile("Alice"), ["original"])
+
+    def test_repeated_event_ids_require_session_for_revert(self):
+        for session in ("first", "second"):
+            realtime.realtime_exchange(self.backend, {"session_id": session, "messages": [
+                {"id": "same", "role": "user", "text": session},
+            ]})
+        with self.assertRaisesRegex(ValueError, "重复"):
+            history.revert_history(self.backend, {"user_message_id": "same"})
+        with patch.object(hooks, "event", create=True):
+            history.revert_history(self.backend, {"user_message_id": "same", "realtime_session_id": "second"})
+        self.assertEqual([m["text"] for m in self.backend._history()], ["first"])
+
     def test_batch_failure_leaves_both_documents_unchanged(self):
         self.backend.memory.write_user_profile("Alice", ["short replies"])
         with self.assertRaises(ValueError):

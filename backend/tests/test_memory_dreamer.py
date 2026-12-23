@@ -71,6 +71,23 @@ class MemoryDreamerTests(unittest.TestCase):
             self.assertIn("我每周跑步", agent.prompts[0])
             self.assertNotIn("只属于角色 B", agent.prompts[0])
 
+    def test_manual_edits_during_generation_survive(self):
+        with tempfile.TemporaryDirectory() as root:
+            memory = AgentMemoryStore(root)
+            memory.write_user_profile("A", ["old"])
+            sessions = SessionStore(root)
+            self.addCleanup(sessions.close)
+            sessions.create_session("a", character_name="A")
+            sessions.append_message("a", {"role": "user", "content": "fixture"})
+
+            def during_generation(*args, **kwargs):
+                memory.write_user_profile("A", ["edited"])
+                return '{"user":["new"]}'
+
+            dreamer = MemoryDreamer(memory, SimpleNamespace(oneshot=during_generation), sessions=sessions)
+            self.assertTrue(dreamer.run(SimpleNamespace(name="A")))
+            self.assertEqual(memory.read_user_profile("A"), ["edited", "new"])
+
     def test_filters_sessions_by_character(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             store = SessionStore(root)

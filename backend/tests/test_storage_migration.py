@@ -94,6 +94,31 @@ class StorageMigrationTests(unittest.TestCase):
             self.assertTrue(changed)
             self.assertEqual(character.sprites[0]["path"], (new_assets / "hero.png").as_posix())
 
+    def test_no_overwrite_and_live_sqlite_snapshot(self):
+        import sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            src, dst = base / "source", base / "target"
+            src.mkdir()
+            dst.mkdir()
+            dest = dst / "state.db"
+            dest.write_bytes(b"keep")
+            args = dict(old_memory_dir=src, new_memory_dir=dst, old_assets_dir=base / "assets",
+                        new_assets_dir=base / "assets", config_manager=None)
+            with closing(sqlite3.connect(src / "state.db")) as db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("CREATE TABLE test(value)")
+                db.execute("INSERT INTO test VALUES (42)")
+                db.commit()
+                with self.assertRaisesRegex(ValueError, "空目录"):
+                    migrate_storage_locations(**args)
+                self.assertEqual(dest.read_bytes(), b"keep")
+                dest.unlink()
+                migrate_storage_locations(**args)
+                with closing(sqlite3.connect(dest)) as copy:
+                    self.assertEqual(copy.execute("SELECT value FROM test").fetchone(), (42,))
+
     def test_detects_nested_migration_target(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             source = Path(root) / "source"

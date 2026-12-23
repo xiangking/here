@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from internal_agent.context import memory_lock
+from infrastructure.atomic_files import rollback_files
 from bridge.history import history_item, history_store
 
 DELIMITER = "\n§\n"
@@ -33,7 +35,7 @@ def _documents(self, name: str) -> list[dict[str, Any]]:
 
 def realtime_context(self, payload: dict[str, Any]) -> dict[str, Any]:
     character = _character(self, payload)
-    with self.history_lock:
+    with self.history_lock, memory_lock:
         documents = _documents(self, character.name)
         recent = [item for item in self._history() if (
             item["character_id"] == getattr(character, "character_id", character.name)
@@ -58,7 +60,7 @@ def realtime_memory(self, payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(changes, list) or not 1 <= len(changes) <= 2:
         raise ValueError("需要提供 user 或 memory 的记忆修改。")
     # Serialize UI and realtime edits, and validate the entire batch before writing.
-    with self.history_lock:
+    with self.history_lock, memory_lock:
         documents = {item["scope"]: item for item in _documents(self, name)}
         prepared: dict[str, str] = {}
         for change in changes:
@@ -85,9 +87,12 @@ def realtime_memory(self, payload: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("记忆文档超过长度限制。")
             prepared[scope] = content.strip()
         changed = sum(content != documents[scope]["content"] for scope, content in prepared.items())
-        for scope, content in prepared.items():
-            write = self.memory.write_user_profile if scope == "user" else self.memory.write_character_memories
-            write(name, [part.strip() for part in content.split(DELIMITER) if part.strip()])
+        paths = [self.memory.user_path(name) if scope == "user" else self.memory.character_path(name)
+                 for scope in prepared]
+        with rollback_files(paths):
+            for scope, content in prepared.items():
+                write = self.memory.write_user_profile if scope == "user" else self.memory.write_character_memories
+                write(name, [part.strip() for part in content.split(DELIMITER) if part.strip()])
         return {"changed": changed, "documents": _documents(self, name)}
 
 

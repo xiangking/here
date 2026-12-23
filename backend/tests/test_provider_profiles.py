@@ -163,6 +163,34 @@ class ProviderProfileTests(unittest.TestCase):
             )
         )
 
+    def test_desktop_secrets_roundtrip_without_plaintext(self):
+        from services.config import credentials
+        from core.delivery.messaging.wechat_openclaw import state
+        from core.delivery.messaging.wechat_openclaw.models import WeChatAccount
+        self._env(HERE_WECHAT_STATE_DIR=str(self.tmp_root / "wechat"))
+        manager = self._boot_manager({})
+        with patch.object(credentials, "_desktop", True), patch.object(credentials, "_cipher", None):
+            credentials.initialize(credentials.Fernet.generate_key().decode())
+            manager.config.api_config = ApiConfig(
+                provider_profiles={"test": {"base_url": "https://example.org/v1", "api_key": "test-profile-secret"}},
+                agent_profile="test", realtime_api_key="test-realtime-secret",
+            )
+            manager.save_api_config()
+            state.replace_accounts(WeChatAccount("bot", "test-account-secret"))
+            state.set_context_token("bot", "user", "test-context-secret")
+            for file in [manager._API_CONFIG_PATH, state.account_path("bot"), state.context_tokens_path("bot")]:
+                self.assertNotIn("-secret", file.read_text())
+                self.assertIn("here:encrypted:v1:", file.read_text())
+            manager.reload()
+            self.assertEqual(manager.get_internal_agent_config()["api_key"], "test-profile-secret")
+            self.assertEqual(manager.config.api_config.realtime_api_key, "test-realtime-secret")
+            self.assertEqual(state.load_account().token, "test-account-secret")
+            self.assertEqual(state.get_context_token("bot", "user"), "test-context-secret")
+            credentials.initialize("")
+            with self.assertRaises(ValueError):
+                state.replace_accounts(WeChatAccount("other", "test-new-secret"))
+            self.assertEqual(state.list_account_ids(), ["bot"])
+
     def test_saved_profiles_resolve_in_same_process_without_reload(self) -> None:
         self._env(SILICONFLOW_API_KEY=None)
         manager = self._boot_manager({})

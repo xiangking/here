@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+from threading import RLock
+from infrastructure.atomic_files import replace_text
+from services.config.credentials import transform
+
 from pathlib import Path
 
 from infrastructure.paths import get_app_paths
 from typing import Any
 
 from core.delivery.messaging.wechat_openclaw.models import DEFAULT_BASE_URL, WeChatAccount
+
+
+_token_lock = RLock()
 
 
 def state_dir() -> Path:
@@ -49,12 +56,12 @@ def list_account_ids() -> list[str]:
 
 def save_account(account: WeChatAccount) -> None:
     path = account_path(account.account_id)
-    path.write_text(json.dumps({
+    replace_text(path, json.dumps({
         "account_id": account.account_id,
-        "token": account.token,
+        "token": transform(account.token, encrypt=True, field="token"),
         "base_url": account.base_url,
         "user_id": account.user_id,
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    }, ensure_ascii=False, indent=2))
     try:
         path.chmod(0o600)
     except OSError:
@@ -66,6 +73,7 @@ def save_account(account: WeChatAccount) -> None:
 
 
 def replace_accounts(account: WeChatAccount) -> None:
+    save_account(account)
     for account_id in list_account_ids():
         if account_id == account.account_id:
             continue
@@ -74,7 +82,6 @@ def replace_accounts(account: WeChatAccount) -> None:
                 path.unlink()
             except FileNotFoundError:
                 pass
-    save_account(account)
     account_index_path().write_text(json.dumps([account.account_id], ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -88,7 +95,7 @@ def load_account(account_id: str = "") -> WeChatAccount | None:
     data = _read_json(account_path(wanted), {})
     if not isinstance(data, dict):
         return None
-    token = str(data.get("token") or "").strip()
+    token = transform(str(data.get("token") or "").strip(), encrypt=False, field="token")
     if not token:
         return None
     return WeChatAccount(
@@ -111,17 +118,19 @@ def save_sync_buf(account_id: str, value: str) -> None:
 def set_context_token(account_id: str, user_id: str, token: str) -> None:
     if not account_id or not user_id or not token:
         return
-    data = _read_json(context_tokens_path(account_id), {})
-    tokens = data if isinstance(data, dict) else {}
-    tokens[user_id] = token
-    context_tokens_path(account_id).write_text(json.dumps(tokens, ensure_ascii=False), encoding="utf-8")
+    with _token_lock:
+        path = context_tokens_path(account_id)
+        data = _read_json(path, {})
+        tokens = data if isinstance(data, dict) else {}
+        tokens[user_id] = transform(token, encrypt=True, field="token")
+        replace_text(path, json.dumps(tokens, ensure_ascii=False))
 
 
 def get_context_token(account_id: str, user_id: str) -> str:
     data = _read_json(context_tokens_path(account_id), {})
     if not isinstance(data, dict):
         return ""
-    return str(data.get(user_id) or "")
+    return transform(str(data.get(user_id) or ""), encrypt=False, field="token")
 
 
 def list_context_user_ids(account_id: str) -> list[str]:

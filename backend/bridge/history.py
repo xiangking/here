@@ -62,10 +62,16 @@ def revert_history(self, payload: dict[str, Any]) -> dict[str, Any]:
         history = self._history()
         target_index = -1
         if message_id:
-            target_index = next(
-                (index for index, item in enumerate(history) if item.get("id") == message_id and item.get("role") == "user"),
-                -1,
-            )
+            session = payload.get("realtime_session_id")
+            matches = [
+                index for index, item in enumerate(history)
+                if item.get("id") == message_id and item.get("role") == "user"
+                and (not session or item.get("realtime_session_id") == session)
+            ]
+            if len(matches) > 1:
+                raise ValueError("消息编号重复，请重新打开历史记录并选择具体会话。")
+            if matches:
+                target_index = matches[0]
         elif payload.get("user_index") is not None:
             wanted = int(payload.get("user_index") or 0)
             user_indexes = [index for index, item in enumerate(history) if item.get("role") == "user"]

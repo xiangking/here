@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from internal_agent.context import memory_lock
 from bridge import hooks
 from bridge.deps import (
     AgentDialogMessage,
@@ -333,7 +334,7 @@ def observe_screen(self, payload: dict[str, Any]) -> dict[str, Any]:
         candidates = parsed.get("habits", []) if isinstance(parsed, dict) else []
         if not isinstance(candidates, list):
             candidates = []
-        with self.history_lock:
+        with self.history_lock, memory_lock:
             current = self.memory.read_user_profile(name)
             added: list[str] = []
             sensitive = re.compile(r"密码|验证码|口令|密钥|token|password|信用卡|身份证|私聊|聊天记录", re.IGNORECASE)

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from infrastructure.atomic_files import replace_text
 
 APP_NAME = "here"
 APP_ID = "here"
@@ -122,10 +123,7 @@ def save_storage_paths(
         "character_memory_dir": config.character_memory_dir,
         "character_assets_dir": config.character_assets_dir,
     }
-    path.write_text(
-        yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
-        encoding="utf-8",
-    )
+    replace_text(path, yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
     return config
 
 

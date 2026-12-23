@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from core.timezone import DEFAULT_FALLBACK_TIMEZONE, now_in_timezone, resolve_timezone
-from internal_agent.context import AgentMemoryStore
+from internal_agent.context import AgentMemoryStore, memory_lock
+from infrastructure.atomic_files import rollback_files
 from internal_agent.session_store import SessionStore
 
 
@@ -37,6 +38,7 @@ class MemoryDreamer:
         try:
             name = str(getattr(character, "name", "") or "角色").strip() or "角色"
             marker = self.memory.agent_home(name) / ".dream-date"
+            owner = marker.parent
             today = self.current_dream_date(now)
             try:
                 if marker.read_text(encoding="utf-8").strip() == today:
@@ -77,23 +79,29 @@ class MemoryDreamer:
             data = json.loads(str(raw)[start : end + 1])
             if not isinstance(data, dict):
                 return False
-            memory_targets = (
-                ("character", existing_character, self.memory.write_character_memories),
-                ("user", existing_user, self.memory.write_user_profile),
-            )
-            for key, existing, writer in memory_targets:
-                values = data.get(key)
-                if isinstance(values, list):
-                    clean = [str(v).strip() for v in values if str(v).strip() and len(str(v).strip()) <= 240]
-                    if clean:
-                        merged = list(existing)
-                        seen = {_memory_key(value) for value in merged}
-                        for value in clean:
-                            normalized = _memory_key(value)
-                            if normalized not in seen:
-                                merged.append(value)
-                                seen.add(normalized)
-                        writer(name, merged[-100:])
+            with memory_lock:
+                if self.memory.agent_home(name) != owner:
+                    return False
+                existing_character = self.memory.read_character_memories(name)
+                existing_user = self.memory.read_user_profile(name)
+                with rollback_files([self.memory.character_path(name), self.memory.user_path(name)]):
+                    memory_targets = (
+                        ("character", existing_character, self.memory.write_character_memories),
+                        ("user", existing_user, self.memory.write_user_profile),
+                    )
+                    for key, existing, writer in memory_targets:
+                        values = data.get(key)
+                        if isinstance(values, list):
+                            clean = [str(v).strip() for v in values if str(v).strip() and len(str(v).strip()) <= 240]
+                            if clean:
+                                merged = list(existing)
+                                seen = {_memory_key(value) for value in merged}
+                                for value in clean:
+                                    normalized = _memory_key(value)
+                                    if normalized not in seen:
+                                        merged.append(value)
+                                        seen.add(normalized)
+                                writer(name, merged[-100:])
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(today + "\n", encoding="utf-8")
             return True

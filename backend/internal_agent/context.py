@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import re
 import shutil
+from threading import RLock
+from infrastructure.atomic_files import replace_text
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +15,9 @@ from internal_agent.emotion_tags import (
     filter_emotion_tags_for_character,
     render_available_state_names,
 )
+
+
+memory_lock = RLock()
 
 
 @dataclass(frozen=True)
@@ -88,10 +93,10 @@ class AgentMemoryStore:
         return [m for m in memories if m and not m.startswith("#")]
 
     def write_character_memories(self, character_name: str, memories: list[str]) -> None:
-        self.character_path(character_name).parent.mkdir(parents=True, exist_ok=True)
-        clean = [str(m).strip() for m in memories if str(m).strip()]
-        body = _ENTRY_DELIMITER.join(clean)
-        self.character_path(character_name).write_text(body + ("\n" if body else ""), encoding="utf-8")
+        with memory_lock:
+            clean = [str(m).strip() for m in memories if str(m).strip()]
+            body = _ENTRY_DELIMITER.join(clean)
+            replace_text(self.character_path(character_name), body + ("\n" if body else ""))
 
     def read_user_profile(self, character_name: str) -> list[str]:
         path = self.user_path(character_name)
@@ -104,10 +109,10 @@ class AgentMemoryStore:
         return [part.strip() for part in raw.split(_ENTRY_DELIMITER) if part.strip()]
 
     def write_user_profile(self, character_name: str, entries: list[str]) -> None:
-        self.user_path(character_name).parent.mkdir(parents=True, exist_ok=True)
-        clean = [str(m).strip() for m in entries if str(m).strip()]
-        body = _ENTRY_DELIMITER.join(clean)
-        self.user_path(character_name).write_text(body + ("\n" if body else ""), encoding="utf-8")
+        with memory_lock:
+            clean = [str(m).strip() for m in entries if str(m).strip()]
+            body = _ENTRY_DELIMITER.join(clean)
+            replace_text(self.user_path(character_name), body + ("\n" if body else ""))
 
     def write_character_soul(self, character_name: str, content: str) -> None:
         self.soul_path(character_name).parent.mkdir(parents=True, exist_ok=True)
@@ -159,19 +164,21 @@ class AgentMemoryStore:
         return "\n".join(parts).strip()
 
     def append_character_memory(self, character_name: str, memory: str) -> list[str]:
-        memories = self.read_character_memories(character_name)
-        text = str(memory or "").strip()
-        if text:
-            memories.append(text)
-            self.write_character_memories(character_name, memories)
-        return memories
+        with memory_lock:
+            memories = self.read_character_memories(character_name)
+            text = str(memory or "").strip()
+            if text:
+                memories.append(text)
+                self.write_character_memories(character_name, memories)
+            return memories
 
     def delete_character_memory(self, character_name: str, index: int) -> list[str]:
-        memories = self.read_character_memories(character_name)
-        if 0 <= index < len(memories):
-            del memories[index]
-            self.write_character_memories(character_name, memories)
-        return memories
+        with memory_lock:
+            memories = self.read_character_memories(character_name)
+            if 0 <= index < len(memories):
+                del memories[index]
+                self.write_character_memories(character_name, memories)
+            return memories
 
     def read_session_summary(self, session_id: str) -> str:
         path = self.session_path(session_id)
