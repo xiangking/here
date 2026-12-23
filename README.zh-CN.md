@@ -13,6 +13,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/xiangking/here/releases/latest/download/here-macos-arm64.dmg"><img alt="下载 macOS Apple Silicon DMG" src="https://img.shields.io/badge/macOS-Apple%20Silicon-303038?style=for-the-badge&amp;logo=apple"></a>
+  <a href="https://github.com/xiangking/here/releases/latest/download/here-windows-x64.zip"><img alt="下载 Windows x64 预览版 ZIP" src="https://img.shields.io/badge/Windows-x64%20Preview-2169AE?style=for-the-badge"></a>
+  <br>
+  <a href="https://xiangking.github.io/here/?lang=zh">在线播放实录</a> · <a href="https://github.com/xiangking/here/releases/latest">安装说明与校验值</a>
+</p>
+
+Mac 版未经 Apple 公证。Windows 预览版未签名，尚未在 Windows 真机上验证，请完整解压后运行 `here.exe`。体验[实时语音](#语音模式)需要自己的 DashScope API 密钥。
+
+<p align="center">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.11-blue?logo=python">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-desktop-47848F?logo=electron&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">

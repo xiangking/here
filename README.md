@@ -13,6 +13,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/xiangking/here/releases/latest/download/here-macos-arm64.dmg"><img alt="Download macOS Apple Silicon DMG" src="https://img.shields.io/badge/macOS-Apple%20Silicon-303038?style=for-the-badge&amp;logo=apple"></a>
+  <a href="https://github.com/xiangking/here/releases/latest/download/here-windows-x64.zip"><img alt="Download Windows x64 preview ZIP" src="https://img.shields.io/badge/Windows-x64%20Preview-2169AE?style=for-the-badge"></a>
+  <br>
+  <a href="https://xiangking.github.io/here/">Watch the demos</a> · <a href="https://github.com/xiangking/here/releases/latest">Installation notes and checksums</a>
+</p>
+
+The Mac build is not notarized. The unsigned Windows preview has not been tested on Windows. Extract the full ZIP before launching `here.exe`. [Realtime voice](#voice-modes) requires your own DashScope API key.
+
+<p align="center">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.11-blue?logo=python">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-desktop-47848F?logo=electron&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">

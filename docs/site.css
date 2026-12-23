@@ -1,0 +1,55 @@
+* { box-sizing: border-box }
+html[lang="en"] [lang="zh"], html[lang="zh-CN"] [lang="en"], [hidden] { display: none !important }
+body {
+  margin: 0 auto; width: min(1080px, 90%); color: #302423; min-height: 100vh;
+  background: radial-gradient(ellipse at 79% 50%, #f5cfbf 0, transparent 44%), #fcf8f2;
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+header, nav, .brand, .eyebrow, .actions, main, .calls { display: flex; align-items: center }
+header { justify-content: space-between; padding: 24px 0 }
+.brand { font: bold 36px Georgia, serif; letter-spacing: -2px; gap: 10px }
+nav { gap: 26px; font-size: 14px; font-weight: 550 }
+a { color: inherit; text-decoration: none }
+a:hover { color: #a14e43 }
+.repo { border: 1px solid #45352f55; border-radius: 24px; padding: 9px 18px }
+main { min-height: calc(100svh - 110px); gap: 6%; justify-content: space-around; padding: 12px 0 32px }
+section { max-width: 55% }
+.eyebrow { gap: 10px; color: #984538; font-size: 13px; text-transform: uppercase; letter-spacing: 2px; font-weight: 650 }
+h1 { margin: 26px 0; font: normal clamp(62px, 7.7vw, 100px)/1 Georgia, serif; letter-spacing: -.053em }
+em { color: #ad5145 }
+h1[lang="zh"] { font-family: "Songti SC", SimSun, serif; line-height: 1.12 }
+h1[lang="zh"] em { font-style: normal }
+p { max-width: 460px; color: #564642; font-size: 19px; line-height: 1.65 }
+.actions { margin: 32px 0 18px; gap: 12px }
+.actions a { padding: 12px 25px; font-size: 18px; line-height: 1.35; border-radius: 16px; font-weight: 600; background: #fffaf5; border: 1px solid #b29a90 }
+.actions a:first-child { background: #332826; color: white; border-color: transparent }
+.actions a:hover { background: #964236; color: white; border-color: transparent }
+small { display: block; font-size: 13px; font-weight: 400; margin-top: 3px }
+.note, figcaption { font-size: 13px; color: #665551; line-height: 1.7 }
+.note a { text-decoration: underline; text-underline-offset: 3px }
+figure { margin: 0; width: clamp(266px, 36vh, 360px); text-align: center }
+.calls { margin: 0 auto 16px; border-radius: 30px; background: #ffffff90; padding: 4px }
+button { cursor: pointer; font: inherit; color: inherit; border: 0; background: transparent }
+.calls button { border-radius: 24px; padding: 9px 0; flex: 1; font-size: 14px }
+.calls [aria-pressed="true"] { background: #fff; box-shadow: 0 1px 8px #76372322; font-weight: 600 }
+.player { position: relative; border: 6px solid #2b2424; border-radius: 30px; overflow: hidden; background: #2b2424; box-shadow: 0 24px 54px -20px #71332269 }
+video { display: block; width: 100%; aspect-ratio: 812 / 1500 }
+#play { position: absolute; inset: 0; margin: auto; background: #fffef6ed; height: 64px; width: 64px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 4px 18px #0002 }
+#play:hover { transform: scale(1.06) }
+figcaption { margin-top: 18px }
+@media (max-width: 760px) {
+  header { padding: 15px 0 }
+  .brand { font-size: 30px; gap: 5px }
+  .brand img { width: 32px; height: 32px }
+  nav { gap: 12px; font-size: 12px }
+  .repo { padding: 7px 9px }
+  main { flex-direction: column; text-align: center; padding-top: 32px }
+  section { max-width: 100% }
+  .eyebrow, .actions { justify-content: center }
+  h1 { font-size: clamp(48px, 13.5vw, 76px); margin: 18px 0 }
+  p { font-size: 16px; margin: 16px auto }
+  .actions { margin: 22px auto 14px; gap: 8px }
+  .actions a { padding: 12px 8px; flex: 1; max-width: 180px; font-size: 16px }
+  small { font-size: 12px }
+  figure { margin-top: 20px; width: min(310px, 90%) }
+}

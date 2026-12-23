@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>here — A desktop AI companion with real-time voice</title>
+  <meta name="description" content="Talk to an AI companion that remembers your conversations. Watch live calls in English and Chinese, then download here for Mac or Windows.">
+  <meta property="og:image" content="https://xiangking.github.io/here/assets/demo/here-live-en.jpg">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    const locale = new URLSearchParams(location.search).get('lang') || navigator.language
+    const chinese = locale.startsWith('zh')
+    if (chinese) {
+      document.documentElement.lang = 'zh-CN'
+      document.title = 'here — 能实时通话的桌面 AI 伙伴'
+    }
+  </script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="assets/icon.png" width="40" height="40" alt="">here</a>
+    <nav>
+      <a lang="en" href="?lang=zh">简体中文</a><a lang="zh" href="?lang=en">English</a>
+      <a class="repo" href="https://github.com/xiangking/here">☆ Star on GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <div class="eyebrow"><svg width="38" height="26" viewBox="0 0 38 26" aria-hidden="true"><path d="M2 10v6m6-12v18m6-15v12m6-17v22m6-18v14m6-10v6" stroke="currentColor" stroke-linecap="round" stroke-width="3"/></svg>
+        <span lang="en">A desktop AI companion</span><span lang="zh">桌面 AI 伙伴</span>
+      </div>
+      <h1 lang="en">Tell me about<br><em>your day.</em></h1>
+      <h1 lang="zh">今天过得<br><em>怎么样？</em></h1>
+      <p lang="en">Talk with here in real time. Your character can remember what you shared, reach out first, and pick up the conversation later in text.</p>
+      <p lang="zh">和 here 打个语音电话，聊聊今天发生的事。角色能记住你说过的话，主动问候你。下次打字时，还能接着聊。</p>
+      <div class="actions">
+        <a href="https://github.com/xiangking/here/releases/latest/download/here-macos-arm64.dmg">↓ macOS <small>Apple Silicon · DMG</small></a>
+        <a href="https://github.com/xiangking/here/releases/latest/download/here-windows-x64.zip">↓ Windows <small lang="en">x64 preview · ZIP</small><small lang="zh">x64 预览版 · ZIP</small></a>
+      </div>
+      <p class="note" lang="en">Live calls require your own DashScope API key. <a href="https://github.com/xiangking/here#voice-modes">Voice setup ↗</a><br>Mac build not notarized. Windows preview unsigned and untested on Windows. <a href="https://github.com/xiangking/here/releases/latest">Release notes ↗</a></p>
+      <p class="note" lang="zh">通话需要自己的 DashScope API 密钥。<a href="https://github.com/xiangking/here/blob/main/README.zh-CN.md#语音模式">设置语音 ↗</a><br>Mac 版未经公证，Windows 预览版未签名，尚未在 Windows 上实测。<a href="https://github.com/xiangking/here/releases/latest">安装说明 ↗</a></p>
+    </section>
+    <figure>
+      <div class="calls">
+        <button data-call="en">English · 0:35</button>
+        <button data-call="zh">中文 · 0:54</button>
+      </div>
+      <div class="player">
+        <video playsinline preload="none" controls aria-label="here · English / 中文"></video>
+        <button id="play" aria-label="Play / 播放"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M6 3Q6 1 8 2L22 11Q23 12 22 13L8 22Q6 23 6 21Z"/></svg></button>
+      </div>
+      <figcaption lang="en">Synthesized questions, live replies.<br>Uncut and played at original speed.</figcaption>
+      <figcaption lang="zh">合成语音提问，here 实时回答。<br>全程原速，未经剪辑。</figcaption>
+    </figure>
+  </main>
+  <script>
+    const video = document.querySelector('video')
+    const play = document.querySelector('#play')
+    const calls = document.querySelectorAll('[data-call]')
+    function selectCall(lang) {
+      video.pause()
+      const path = 'assets/demo/here-live-' + lang
+      video.poster = path + '.jpg'
+      video.src = path + '.mp4'
+      video.controls = false
+      play.hidden = false
+      calls.forEach(button => button.setAttribute('aria-pressed', button.dataset.call === lang))
+    }
+    calls.forEach(button => button.onclick = () => selectCall(button.dataset.call))
+    play.onclick = () => video.play().catch(() => { video.controls = true; play.hidden = true })
+    video.onplay = () => { play.hidden = true; video.controls = true }
+    selectCall(chinese ? 'zh' : 'en')
+  </script>
+</body>
+</html>
