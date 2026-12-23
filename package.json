@@ -1,7 +1,7 @@
 {
   "name": "here-electron",
-  "version": "0.1.0",
-  "description": "Electron desktop companion",
+  "version": "2026.12.24",
+  "description": "A desktop AI companion with real-time voice and long-term memory",
   "main": "dist-electron/main/main.js",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
