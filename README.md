@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <b>A desktop-resident AI companion with characters, memory, speech, proactive contact, and image selfies.</b>
+  <b>A desktop AI companion you can talk to in real time.</b>
 </p>
 
 <p align="center">
-  <a href="README.md">Project README</a>
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
@@ -35,9 +35,31 @@
   <a href="#license">License</a>
 </p>
 
-here is an AI lover and companion who feels like they live on your desktop. With character profiles, long-term memory, voice, animated sprites, daily-life state, and proactive contact, here does not just wait for you to open a chat box; they can naturally think of you, reach out first, and share little moments from their day through optional current-state photos.
+<h3 align="center">Realtime voice demos</h3>
 
-here can use the user's locally installed Hermes Agent for model reasoning, with a bundled OpenAI-compatible Internal Agent as a lightweight fallback. Image generation is provider-agnostic, so Grok Imagine, GPT Image, OpenAI-compatible services, and future adapters can all power the same proactive photo experience.
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="https://cdn.jsdelivr.net/gh/xiangking/here@main/docs/assets/demo/here-live-en.mp4"><img src="docs/assets/demo/here-live-en.jpg" width="248" alt="Watch the live call · English · 0:35"></a><br>
+      <a href="https://cdn.jsdelivr.net/gh/xiangking/here@main/docs/assets/demo/here-live-en.mp4"><b>▶ English · 0:35</b></a> · <a href="https://raw.githubusercontent.com/xiangking/here/main/docs/assets/demo/here-live-en.mp4">Download MP4</a>
+    </td>
+    <td align="center">
+      <a href="https://cdn.jsdelivr.net/gh/xiangking/here@main/docs/assets/demo/here-live-zh.mp4"><img src="docs/assets/demo/here-live-zh.jpg" width="248" alt="Watch the live call · 中文 · 0:54"></a><br>
+      <a href="https://cdn.jsdelivr.net/gh/xiangking/here@main/docs/assets/demo/here-live-zh.mp4"><b>▶ 中文 · 0:54</b></a> · <a href="https://raw.githubusercontent.com/xiangking/here/main/docs/assets/demo/here-live-zh.mp4">Download MP4</a>
+    </td>
+  </tr>
+</table>
+
+<br clear="all">
+
+<p align="center">
+  A synthesized voice asks the questions. here replies live.<br>
+  Both recordings are uncut and play at the original speed. · <a href="#voice-modes">Set up realtime voice</a>
+</p>
+
+Create a character, start a voice call, and pick up the conversation later in text. Each character has their own memory and daily routine. They can reach out first and share a selfie from their day.
+
+For chat, here can use your local Hermes Agent or the built-in OpenAI-compatible Internal Agent.
 
 ## ✨ Features
 
@@ -48,12 +70,12 @@ here can use the user's locally installed Hermes Agent for model reasoning, with
 | Feature | Description | Preview |
 | --- | --- | --- |
 | Character system | Create, import, and edit personas, visual identity, emotion tags, voice references, and character bundles. | <img src="docs/assets/screenshot/feature-character-01.png" width="120" alt="Character desktop preview"> <img src="docs/assets/screenshot/feature-character-02.png" width="150" alt="Character import menu"> <img src="docs/assets/screenshot/feature-character-03.png" width="150" alt="Create character dialog"> |
-| ASR and TTS | Support microphone voice input, ASR backend selection, TTS playback, and multi-provider voice settings. | <img src="docs/assets/screenshot/feature-voice-01.png" width="135" alt="ASR settings"> <img src="docs/assets/screenshot/feature-voice-02.png" width="135" alt="TTS settings"> <img src="docs/assets/screenshot/feature-voice-03.png" width="120" alt="Microphone permission prompt"> <img src="docs/assets/screenshot/feature-voice-04.png" width="120" alt="Voice synthesis status"> |
+| [Voice modes](#voice-modes) | Talk, interrupt, or type during a live call. You can also choose separate speech recognition and synthesis providers. | <img src="docs/assets/screenshot/feature-voice-01.png" width="135" alt="ASR settings"> <img src="docs/assets/screenshot/feature-voice-02.png" width="135" alt="TTS settings"> <img src="docs/assets/screenshot/feature-voice-03.png" width="120" alt="Microphone permission prompt"> <img src="docs/assets/screenshot/feature-voice-04.png" width="120" alt="Voice synthesis status"> |
 | Desktop chat | Dialog, sprite switching, TTS playback, microphone input, history save and restore. | <img src="docs/assets/screenshot/feature-chat-01.png" width="150" alt="Desktop chat and call UI"> <img src="docs/assets/screenshot/feature-chat-02.png" width="150" alt="External delivery settings"> <img src="docs/assets/screenshot/feature-chat-03.png" width="160" alt="External chat preview"> |
 | Agent backend | Choose the user's local Hermes Agent, the bundled Internal Agent fallback, or automatic selection from the main menu. |  |
 | Proactive contact | Characters can reach out based on their own daily state through desktop chat or external delivery channels such as WeChat. | <img src="docs/assets/screenshot/feature-proactive-01.png" width="110" alt="External conversation alert"> <img src="docs/assets/screenshot/feature-proactive-02.png" width="120" alt="External chat content"> <img src="docs/assets/screenshot/feature-proactive-03.png" width="120" alt="Desktop proactive contact preview"> |
 | Proactive photos | Proactive contact can attach a natural current-state photo generated from character identity, life state, and optional reference images. | <img src="docs/assets/screenshot/feature-proactive-image-01.jpg" width="160" alt="Proactive photo preview"> |
-| Configurable image APIs | Switch image-api, Grok Imagine, GPT Image, OpenAI-compatible endpoints, and future adapters without changing the scheduler. | <img src="docs/assets/screenshot/feature-image-api-01.png" width="220" alt="Image API settings"> |
+| Image generation | Choose Grok Imagine, Gemini, GPT Image, or another compatible image service. | <img src="docs/assets/screenshot/feature-image-api-01.png" width="220" alt="Image API settings"> |
 
 ## 💻 Requirements
 
@@ -140,7 +162,8 @@ Useful environment variables:
 | `HERE_API_BASE_URL` | OpenAI-compatible API base URL. |
 | `HERE_API_MODEL` | Default model for the internal agent. |
 | `OPENAI_API_KEY` | Used by Internal Agent, OpenAI TTS, and GPT Image. |
-| `FAL_KEY` / `XAI_API_KEY` | Used by Grok Imagine / fal-style image APIs. |
+| `FAL_KEY` / `XAI_API_KEY` | Used by fal and xAI image APIs, respectively. |
+| `GEMINI_API_KEY` | Used by Gemini image generation. |
 | `OPENROUTER_API_KEY` | Used by OpenRouter Grok Imagine. |
 | `ELEVENLABS_API_KEY` | Used by ElevenLabs TTS. |
 | `MINIMAX_API_KEY` / `MINIMAX_GROUP_ID` | Used by MiniMax TTS. |
@@ -170,10 +193,11 @@ synthesis providers. **Realtime voice** embeds `qwen-audio-agent` 2.2.0 in an
 Electron utility process, with streamed microphone audio, speech output,
 interruption, and text input in the same live conversation.
 
-Select **Settings > Voice Mode > Realtime voice**, enter a DashScope API key,
-choose the model and voice, and save. Typing starts a session without requesting
-microphone access. Use the microphone button to enable voice input and press it
-again to end the session. An empty service URL uses DashScope; a custom URL must be a
+1. Open **Settings > Voice Mode > Realtime voice** and enter a DashScope API key.
+2. Choose a model and voice, then save. The English demo uses **Qwen Audio 3.1 Realtime Flash** with **Longanqian** (`longanqian_v3.1`).
+3. Press the microphone button to talk. Press it again to end the session. You can also start by typing without granting microphone access.
+
+An empty service URL uses DashScope. A custom URL must be a
 compatible Realtime WebSocket endpoint. When the UI key is empty, the Gateway checks
 `QWEN_AUDIO_REALTIME_API_KEY` and then `DASHSCOPE_API_KEY`. Realtime voices are configured separately from classic TTS voices.
 
@@ -226,6 +250,10 @@ Supported image adapters:
 | Adapter | Description |
 | --- | --- |
 | `image-api` | OpenAI-compatible `/v1/images/generations` or simple image API. |
+| `gemini-image` | Gemini image generation. |
+| `xai-image` | Grok Imagine through the xAI API. |
+| `fal-image` / `openrouter-image` | Image generation through fal or OpenRouter. |
+| `openai-responses-image` | Image generation through the OpenAI Responses API. |
 | `xai-grok-imagine` | fal / OpenRouter / OpenAI-compatible Grok Imagine configuration. |
 | `openai-gpt-image` | OpenAI GPT Image images API with reference-image edits. |
 
