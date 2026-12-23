@@ -166,7 +166,7 @@ time you save them in the desktop app.
 ### Voice Modes
 
 The default **ASR + TTS** mode keeps the existing recognition, Agent, and speech
-synthesis providers. **Realtime voice** embeds `qwen-audio-agent` 2.0.1 in an
+synthesis providers. **Realtime voice** embeds `qwen-audio-agent` 2.2.0 in an
 Electron utility process, with streamed microphone audio, speech output,
 interruption, and text input in the same live conversation.
 
@@ -174,14 +174,14 @@ Select **Settings > Voice Mode > Realtime voice**, enter a DashScope API key,
 choose the model and voice, and save. Typing starts a session without requesting
 microphone access. Use the microphone button to enable voice input and press it
 again to end the session. An empty service URL uses DashScope; a custom URL must be a
-compatible Realtime WebSocket endpoint. `DASHSCOPE_API_KEY` is used when the UI
-key is empty. Realtime voices are configured separately from classic TTS voices.
+compatible Realtime WebSocket endpoint. When the UI key is empty, the Gateway checks
+`QWEN_AUDIO_REALTIME_API_KEY` and then `DASHSCOPE_API_KEY`. Realtime voices are configured separately from classic TTS voices.
 
 The voice dropdown shows model-compatible options. Omni includes a selection
 from the [DashScope voice list](https://help.aliyun.com/zh/model-studio/omni-voice-list).
-Select the default or enter a custom or cloned voice ID. Omni models
-receive their override through `QWEN_OMNI_REALTIME_VOICE`; the Audio family uses
-`QWEN_AUDIO_REALTIME_VOICE`.
+Select the default or enter a custom or cloned voice ID. The Gateway uses `QWEN_AUDIO_REALTIME_API_KEY`, `QWEN_AUDIO_REALTIME_URL` and
+`QWEN_AUDIO_REALTIME_VOICE` for both Audio and Omni. Audio 3.1 defaults to
+`longanqian_v3.1` and smart_turn_v2. Audio 3.0 still uses `longanqian` and smart_turn.
 
 Each new character has a stable UUID. Renaming it preserves the same memory
 directory. Existing unambiguous directories keep their paths. If multiple
@@ -203,7 +203,7 @@ journals. Rolling back removes realtime records from the selected message onward
 and refreshes journals for the affected characters. Existing classic session
 archives and extracted long-term memories retain their separate lifecycle.
 
-The model picker includes Qwen Audio 3.0 Realtime Plus/Flash and the Qwen3.5 and
+The model picker includes Qwen Audio 3.1 and 3.0 Realtime Plus/Flash and the Qwen3.5 and
 Qwen3.8 Omni Realtime models; Qwen3.8 Omni needs a workspace-specific endpoint.
 Realtime background task delegation, image input, and proactive voice delivery
 are not enabled. Classic mode retains those existing application workflows.

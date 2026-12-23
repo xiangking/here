@@ -93,8 +93,10 @@ export function renderSettingsPages(state: DesktopState): void {
     <div id="voice-realtime-settings" class="form-section${(system.voice_mode === "realtime") ? "" : " is-hidden"}"><h3>Qwen Audio Agent</h3><div class="field-grid">
       ${field("voice-realtime-key", "DashScope API 密钥", apiConfig.realtime_api_key || "", { type: "password", wide: true, placeholder: "未设置" })}
       ${selectField("voice-realtime-model", "实时模型", realtimeModel, [
-        ["qwen-audio-3.0-realtime-plus", "Qwen Audio Realtime Plus"],
-        ["qwen-audio-3.0-realtime-flash", "Qwen Audio Realtime Flash"],
+        ["qwen-audio-3.1-realtime-plus", "Qwen Audio 3.1 Realtime Plus"],
+        ["qwen-audio-3.1-realtime-flash", "Qwen Audio 3.1 Realtime Flash"],
+        ["qwen-audio-3.0-realtime-plus", "Qwen Audio 3.0 Realtime Plus"],
+        ["qwen-audio-3.0-realtime-flash", "Qwen Audio 3.0 Realtime Flash"],
         [OMNI_WORKSPACE_MODEL, "Qwen3.8 Omni Flash Realtime"],
         ["qwen3.5-omni-flash-realtime", "Qwen3.5 Omni Flash Realtime"],
         ["qwen3.5-omni-plus-realtime", "Qwen3.5 Omni Plus Realtime"],

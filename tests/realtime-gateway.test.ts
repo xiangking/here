@@ -146,8 +146,8 @@ describe("realtime gateway lifecycle", () => {
       realtime_base_url: "wss://example.test/realtime",
     });
     await gateway.start(state);
-    expect(harness.workers[0].env.QWEN_OMNI_REALTIME_VOICE).toBe("Mia");
-    expect(harness.workers[0].env.QWEN_AUDIO_REALTIME_BASE_URL).toBe("wss://example.test/realtime");
+    expect(harness.workers[0].env.QWEN_AUDIO_REALTIME_VOICE).toBe("Mia");
+    expect(harness.workers[0].env.QWEN_AUDIO_REALTIME_URL).toBe("wss://example.test/realtime");
     await gateway.stop();
   });
 

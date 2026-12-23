@@ -137,8 +137,8 @@ class ApiConfig(BaseModel):
         description="Internal Agent API Key；留空时读取环境变量",
     )
     realtime_api_key: DefaultIfNone[str] = Field(default="", description="DashScope Realtime API Key")
-    realtime_model: DefaultIfNone[str] = Field(default="qwen-audio-3.0-realtime-plus", description="Qwen Realtime 模型")
-    realtime_voice: DefaultIfNone[str] = Field(default="longanqian", description="Qwen Realtime 音色")
+    realtime_model: DefaultIfNone[str] = Field(default="qwen-audio-3.1-realtime-plus", description="Qwen Realtime 模型")
+    realtime_voice: DefaultIfNone[str] = Field(default="", description="Qwen Realtime 音色")
     realtime_base_url: DefaultIfNone[str] = Field(default="", description="Qwen Realtime WebSocket 地址；留空使用官方服务")
     tts_provider: DefaultIfNone[str] = Field(
         default="edge-tts",

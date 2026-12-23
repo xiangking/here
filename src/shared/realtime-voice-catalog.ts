@@ -3,10 +3,13 @@ export interface RealtimeVoiceOption {
   label: string;
 }
 
-export const DEFAULT_AUDIO_REALTIME_MODEL = "qwen-audio-3.0-realtime-plus";
+export const DEFAULT_AUDIO_REALTIME_MODEL = "qwen-audio-3.1-realtime-plus";
+export const AUDIO_31_VOICE = "longanqian_v3.1";
 export const DEFAULT_AUDIO_REALTIME_VOICE = "longanqian";
 export const OMNI_WORKSPACE_MODEL = "qwen3.8-omni-flash-realtime";
 export const OMNI_WORKSPACE_URL_HINT = "wss://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime";
+
+const AUDIO_31_VOICES = [{ id: AUDIO_31_VOICE, label: "Longanqian（longanqian_v3.1，模型默认）" }];
 
 const AUDIO_VOICES: RealtimeVoiceOption[] = [
   { id: DEFAULT_AUDIO_REALTIME_VOICE, label: "Longanqian（longanqian，模型默认）" },
@@ -38,13 +41,9 @@ const OMNI_35_VOICES: RealtimeVoiceOption[] = [
   ...OMNI_38_VOICES,
 ];
 
-/** The Qwen Omni Realtime family reads its voice override from its own variable. */
+/** Omni has its own voice catalog and defaults. */
 export function isOmniRealtimeModel(model: string): boolean {
   return /^qwen3\.[0-9]+-omni-/i.test(String(model || "").trim());
-}
-
-export function realtimeVoiceEnvName(model: string): "QWEN_OMNI_REALTIME_VOICE" | "QWEN_AUDIO_REALTIME_VOICE" {
-  return isOmniRealtimeModel(model) ? "QWEN_OMNI_REALTIME_VOICE" : "QWEN_AUDIO_REALTIME_VOICE";
 }
 
 /**
@@ -57,7 +56,7 @@ export function realtimeVoiceOptions(model: string, currentVoice = "", preserveU
     ? OMNI_38_VOICES
     : id === "qwen3.5-omni-flash-realtime" || id === "qwen3.5-omni-plus-realtime"
       ? OMNI_35_VOICES
-      : AUDIO_VOICES;
+      : id.startsWith("qwen-audio-3.1-") ? AUDIO_31_VOICES : AUDIO_VOICES;
   const current = String(currentVoice || "").trim();
   if (preserveUnknown && current && !options.some((option) => option.id === current)) {
     return [{ id: current, label: `当前配置：${current}` }, ...options];
@@ -73,6 +72,9 @@ export function realtimeVoiceOptions(model: string, currentVoice = "", preserveU
 export function realtimeVoiceOverride(model: string, currentVoice: string): string {
   const voice = String(currentVoice || "").trim();
   if (!voice) return "";
-  if (isOmniRealtimeModel(model) && voice === DEFAULT_AUDIO_REALTIME_VOICE) return "";
+  if (voice === DEFAULT_AUDIO_REALTIME_VOICE || voice === AUDIO_31_VOICE) {
+    if (isOmniRealtimeModel(model)) return "";
+    return model.startsWith("qwen-audio-3.1-") ? AUDIO_31_VOICE : DEFAULT_AUDIO_REALTIME_VOICE;
+  }
   return voice;
 }

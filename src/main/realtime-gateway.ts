@@ -7,7 +7,6 @@ import type { RealtimeConnection, RealtimeContext } from "../shared/realtime-typ
 import {
   DEFAULT_AUDIO_REALTIME_MODEL,
   OMNI_WORKSPACE_MODEL,
-  realtimeVoiceEnvName,
   realtimeVoiceOverride,
 } from "../shared/realtime-voice-catalog";
 import type { PythonSidecar } from "./python-sidecar";
@@ -81,10 +80,10 @@ export class RealtimeGateway {
     // renderer to stop the client it is about to use.
     await this.stopWorker(false);
     const api = state.config.api_config;
-    const key = api.realtime_api_key || process.env.DASHSCOPE_API_KEY || "";
+    const key = api.realtime_api_key || process.env.QWEN_AUDIO_REALTIME_API_KEY || process.env.DASHSCOPE_API_KEY || "";
     if (!key) throw new Error("请先在语音模式设置中填写 DashScope API 密钥。");
     const model = api.realtime_model || DEFAULT_AUDIO_REALTIME_MODEL;
-    const baseUrl = api.realtime_base_url?.trim() || process.env.QWEN_AUDIO_REALTIME_BASE_URL || process.env.QWEN_AUDIO_REALTIME_URL || "";
+    const baseUrl = api.realtime_base_url?.trim() || process.env.QWEN_AUDIO_REALTIME_URL || process.env.QWEN_AUDIO_REALTIME_BASE_URL || "";
     if (model === OMNI_WORKSPACE_MODEL && !baseUrl) {
       throw new Error("Qwen3.8 Omni 需要百炼业务空间专属地址，请在语音模式设置中填写服务地址。");
     }
@@ -103,12 +102,10 @@ export class RealtimeGateway {
         ...process.env, HOST: "127.0.0.1", PORT: "0", AGENT_PROTOCOL: "none",
         QWAUDIO_CONFIG_DIR: root, QWAUDIO_DATA_DIR: join(root, "data"),
         QWAUDIO_STATE_DIR: join(root, "state"), QWAUDIO_CACHE_DIR: join(root, "cache"),
-        QWEN_AUDIO_REALTIME_PROVIDER: "dashscope", DASHSCOPE_API_KEY: key,
+        QWEN_AUDIO_REALTIME_PROVIDER: "dashscope", QWEN_AUDIO_REALTIME_API_KEY: key,
         QWEN_AUDIO_REALTIME_MODEL: model,
-        // Omni models read QWEN_OMNI_REALTIME_VOICE; Audio models keep using
-        // QWEN_AUDIO_REALTIME_VOICE. An empty value keeps the provider default.
-        ...(voice ? { [realtimeVoiceEnvName(model)]: voice } : {}),
-        QWEN_AUDIO_REALTIME_BASE_URL: baseUrl,
+        QWEN_AUDIO_REALTIME_VOICE: voice,
+        QWEN_AUDIO_REALTIME_URL: baseUrl,
         QWEN_AUDIO_AGENT_ASSISTANT_PROFILE_PATH: profile,
         QWEN_AUDIO_AGENT_PERSONAL_OWNER_ID: `user_${characterId}`,
         QWEN_AUDIO_AGENT_ACCESS_TOKEN: accessToken,

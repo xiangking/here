@@ -665,7 +665,7 @@ class OpenAIGPTImageAdapter(ImageAPIAdapter):
         self,
         api_url: str = "https://api.openai.com/v1",
         api_key: str = "",
-        default_model: Optional[str] = "gpt-image-2",
+        default_model: Optional[str] = "gpt-image-2.6-flare",
         timeout_s: float = 600.0,
         size: str = "auto",
         quality: str = "auto",
@@ -712,7 +712,9 @@ class OpenAIGPTImageAdapter(ImageAPIAdapter):
             "default_model": {
                 "type": "str",
                 "label": "Model",
-                "default": "gpt-image-2",
+                "default": "gpt-image-2.6-flare",
+                "choices": ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2"],
+                "editable": True,
             },
             "size": {
                 "type": "str",

@@ -136,7 +136,7 @@ try {
   assert.match(await page.getAttribute("#voice-realtime-url", "placeholder"), /WorkspaceId/);
   await page.selectOption("#voice-realtime-voice", "__custom__");
   await page.fill("#voice-realtime-custom-voice", "smoke-custom-voice");
-  await page.selectOption("#voice-realtime-model", "qwen-audio-3.0-realtime-plus");
+  await page.selectOption("#voice-realtime-model", "qwen-audio-3.1-realtime-flash");
   assert.equal(await page.inputValue("#voice-realtime-custom-voice"), "smoke-custom-voice");
   await page.selectOption("#voice-realtime-voice", "");
   await page.evaluate(async () => {

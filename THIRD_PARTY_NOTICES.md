@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-The realtime voice integration uses qwen-audio-agent 2.0.1 from
+The realtime voice integration uses qwen-audio-agent 2.2.0 from
 https://github.com/QwenAudio/qwen-audio-agent, licensed under Apache-2.0.
 
 `src/renderer/realtime-audio.ts` and

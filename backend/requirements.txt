@@ -6,7 +6,7 @@ requests
 PyYAML
 opencc-python-reimplemented
 tiktoken
-edge-tts
+edge-tts>=7.4.2,<8
 fal-client
 qrcode[pil]
 cryptography

@@ -24,7 +24,7 @@
     "dompurify": "^3.4.12",
     "lucide": "^1.24.0",
     "marked": "^18.0.7",
-    "qwen-audio-agent": "2.0.1"
+    "qwen-audio-agent": "2.2.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -32,8 +32,8 @@
     "cross-env": "^10.1.0",
     "electron": "^43.1.1",
     "electron-builder": "^26.15.3",
-    "typescript": "^7.0.2",
     "playwright": "^1.63.0",
+    "typescript": "^7.0.2",
     "vite": "^8.1.5",
     "vitest": "^4.1.11",
     "wait-on": "^9.0.1"

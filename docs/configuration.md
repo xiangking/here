@@ -79,11 +79,15 @@ Configured via `tts_provider` and `tts_extra_configs`. Supported providers: `edg
 
 When `tts_provider` is `openai-tts` and `tts_profile` points to a valid profile, the `base_url` and `api_key` are injected automatically. Service-specific parameters (model, voice, response format) are still configured per-adapter in `tts_extra_configs`.
 
+The [OpenAI Speech SDK](https://github.com/openai/openai-python/blob/main/src/openai/resources/audio/speech.py) lists January 6, 2027 as the shutdown date for OpenAI-hosted Speech models. The suggested Realtime replacement uses a different protocol. Do not enter a Realtime model ID in the Speech adapter. Compatible third-party services have their own model schedules.
+
 ## T2I (Text-to-Image)
 
 Configured via `t2i_provider` and `t2i_extra_configs`. Supported providers: `image-api`, `xai-grok-imagine`, `openai-gpt-image`.
 
 When `t2i_provider` is `openai-gpt-image` and `t2i_profile` points to a valid profile, the `api_url` (from profile `base_url`) and `api_key` are injected automatically. Model and size settings remain in `t2i_extra_configs`.
+
+New GPT Image configurations default to `gpt-image-2.6-flare`. You can select `gpt-image-2.6-sunburst` or type a custom model ID. Existing selections are preserved. The [OpenAI Images SDK](https://github.com/openai/openai-python/blob/main/src/openai/resources/images.py) lists February 10, 2027 as the shutdown date for OpenAI-hosted `gpt-image-2`.
 
 ## Provider-Specific Notes
 
