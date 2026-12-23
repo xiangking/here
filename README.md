@@ -148,6 +148,14 @@ Useful environment variables:
 | `HERE_MESSAGING_CONFIG` | Override external messaging config path. |
 | `HERE_WECHAT_STATE_DIR` | Override WeChat login state directory. |
 
+Use **Settings > Agent > Provider profiles** to share one URL and key across
+the internal chat agent, OpenAI TTS and GPT Image. Each binding can be cleared
+to restore independent settings. See [configuration](docs/configuration.md).
+Realtime voice uses separate DashScope credentials.
+
+Copying memory or assets during relocation requires an empty destination.
+To switch to an existing directory, turn off the corresponding copy option.
+
 API keys can also be entered in the UI. The desktop app encrypts API keys and messaging tokens when saving their
 configuration. Electron safeStorage wraps the local encryption key in
 python-data/credential-key.bin. Preserve this file with the app profile.

@@ -1,3 +1,4 @@
+import type { RealtimeConnection } from "./realtime-types";
 import type { BackendEvent, DesktopState } from "./backend-types";
 
 export interface Attachment {
@@ -8,7 +9,7 @@ export interface Attachment {
 
 export interface HereDesktopApi {
   requestMicrophone: () => Promise<void>;
-  startRealtime: () => Promise<{ url: string; accessToken: string; characterName: string }>;
+  startRealtime: () => Promise<RealtimeConnection>;
   stopRealtime: () => Promise<void>;
   getState: () => Promise<DesktopState>;
   backendCall: <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<T>;

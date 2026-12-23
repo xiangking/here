@@ -10,7 +10,9 @@ import { WebSocketServer } from "ws";
 
 const require = createRequire(import.meta.url);
 const data = await mkdtemp(join(tmpdir(), "here-realtime-smoke-"));
+let profileUsed = false;
 const classic = createServer((request, response) => {
+  profileUsed ||= request.headers.authorization === "Bearer profile-smoke-fixture";
   request.resume();
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({
@@ -112,6 +114,18 @@ try {
   });
   await page.click("#call-more");
   await page.click("[data-call-action='settings']");
+  await page.click("[data-tab='agent']");
+  await page.click("#add-profile");
+  const row = page.locator("[data-profile]").last();
+  await row.locator("input[id$='-name']").fill("local-test");
+  await row.locator("input[id$='-url']").fill(classicUrl);
+  await row.locator("input[id$='-key']").fill("profile-smoke-fixture");
+  await page.selectOption("#agent_profile", { label: "local-test" });
+  await page.click("[data-tab='image']");
+  await page.selectOption("#image-provider", "openai-gpt-image");
+  await page.selectOption("#image-selfie-provider", "");
+  await page.fill("#extra-t2i-api_key", "image-smoke-fixture");
+  assert.equal(await page.locator("#extra-selfie-t2i-api_key").count(), 0);
   await page.click("[data-tab='voice']");
   assert.equal(await page.getAttribute("[data-voice-mode='classic']", "aria-pressed"), "true");
   await page.click("[data-voice-mode='realtime']");
@@ -135,6 +149,13 @@ try {
   await page.waitForFunction(() => !document.querySelector("#settings-dialog").open);
   assert.ok(await page.evaluate(async () => (await window.hereDesktop.getState()).memory.user.includes("background-update")));
   console.log("Realtime settings saved without overwriting background memory");
+  const settings = await page.evaluate(async () => (await window.hereDesktop.getState()).config.api_config);
+  assert.equal(settings.agent_profile, "local-test");
+  assert.equal(settings.provider_profiles["local-test"].api_key, "profile-smoke-fixture");
+  assert.equal(settings.t2i_extra_configs["openai-gpt-image"].api_key, "image-smoke-fixture");
+  const persisted = await readFile(join(data, "python-data", "config", "api.yaml"), "utf8");
+  assert.ok(!persisted.includes("profile-smoke-fixture") && !persisted.includes("image-smoke-fixture"));
+  console.log("Provider binding and independent image key persisted encrypted");
   const historyItems = () => page.evaluate(async () => (await window.hereDesktop.getState()).history);
   const waitForReply = text => waitForNode(async () => (await historyItems()).some(
     item => item.role === "assistant" && item.text.includes(text)
@@ -253,6 +274,7 @@ try {
   await page.fill("#message-input", "经典消息");
   await page.click("#send-button");
   await waitForReply("经典回复");
+  assert.ok(profileUsed, "Chat must use the selected profile key");
   await page.click("#call-more");
   await page.click("[data-call-action='history']");
   page.once("dialog", dialog => void dialog.accept());

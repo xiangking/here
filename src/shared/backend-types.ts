@@ -16,7 +16,17 @@ export interface BackendCharacter {
   pronunciation_map: Record<string, string>;
 }
 
+export interface ProviderProfile {
+  base_url: string;
+  api_key: string;
+  api_key_env: string;
+}
+
 export interface BackendApiConfig {
+  provider_profiles?: Record<string, ProviderProfile>;
+  agent_profile?: string;
+  tts_profile?: string;
+  t2i_profile?: string;
   agent_backend: string;
   internal_agent_provider: string;
   internal_agent_model: string;
@@ -96,6 +106,7 @@ export interface BackendHistoryItem {
   emotion?: string;
   asset_id?: string | number | null;
   request_id?: string;
+  realtime_session_id?: string;
   attachments?: string[];
 }
 

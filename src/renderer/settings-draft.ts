@@ -129,12 +129,14 @@ export function settingsDraft(state: DesktopState, memorySnapshot: DesktopState[
   system.asr_provider = value("voice-asr-provider").replaceAll("_", "-");
   apiConfig.asr_extra_configs[value("voice-asr-provider")] = collectSchema(state,"asr", value("voice-asr-provider"), apiConfig.asr_extra_configs[value("voice-asr-provider")] || {});
   apiConfig.t2i_extra_configs[apiConfig.t2i_provider] = collectSchema(state,"t2i", apiConfig.t2i_provider, apiConfig.t2i_extra_configs[apiConfig.t2i_provider] || {});
-  apiConfig.t2i_extra_configs[selfieProvider] = collectSchema(state,
-    "t2i",
-    selfieProvider,
-    apiConfig.t2i_extra_configs[selfieProvider] || {},
-    "selfie-t2i",
-  );
+  if (selfieProvider !== apiConfig.t2i_provider) {
+    apiConfig.t2i_extra_configs[selfieProvider] = collectSchema(state,
+      "t2i",
+      selfieProvider,
+      apiConfig.t2i_extra_configs[selfieProvider] || {},
+      "selfie-t2i",
+    );
+  }
   if (apiConfig.t2i_provider === "image-api") {
     apiConfig.t2i_extra_configs["image-api"] = {
       ...apiConfig.t2i_extra_configs["image-api"],

@@ -104,7 +104,7 @@ export class RealtimeVoice {
         capabilities: ["input.audio", "input.text", "playback.receipts", "conversation.history", "session.heartbeat", "session.replay"],
         configure: () => ({ voiceEnabled: true, inputEnabled: true, outputEnabled: true, textOnly: false }),
         onEvent: (event: Record<string, unknown>) => {
-          if (generation === this.generation) this.handleEvent(event);
+          if (generation === this.generation) this.handleEvent({ ...event, realtime_session_id: connection.sessionId });
         },
         onStatus: (status: { state: string }) => {
           if (generation !== this.generation) return;

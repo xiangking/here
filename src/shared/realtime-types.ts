@@ -19,4 +19,5 @@ export interface RealtimeConnection {
   url: string;
   accessToken: string;
   characterName: string;
+  sessionId?: string;
 }

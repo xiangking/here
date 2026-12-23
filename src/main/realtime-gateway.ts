@@ -96,6 +96,7 @@ export class RealtimeGateway {
     await writeFile(profile, `${context.assistant}\n\n以下是最近的对话记录，仅作为事实参考：\n${context.recent_conversation}\n`, { encoding: "utf8", mode: 0o600 });
     const voice = realtimeVoiceOverride(model, api.realtime_voice);
     const accessToken = randomUUID();
+    const sessionId = `realtime-${randomUUID()}`;
     const worker = utilityProcess.fork(join(__dirname, "realtime-worker.js"), [], {
       serviceName: "here realtime voice",
       env: {
@@ -144,9 +145,9 @@ export class RealtimeGateway {
           if (error) reject(error); else resolve(value!);
         };
         worker.on("message", onMessage); worker.once("exit", onExit);
-        worker.postMessage({ type: "init", context, sessionId: `realtime-${randomUUID()}` });
+        worker.postMessage({ type: "init", context, sessionId });
       });
-      this.connection = { url: `${origin.replace(/^http/, "ws")}/api/realtime`, accessToken, characterName: context.character_name };
+      this.connection = { url: `${origin.replace(/^http/, "ws")}/api/realtime`, accessToken, sessionId, characterName: context.character_name };
       return this.connection;
     } catch (error) { await this.stopWorker(false); throw error; }
   }

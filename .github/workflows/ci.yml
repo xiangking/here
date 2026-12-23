@@ -23,3 +23,5 @@ jobs:
       - run: npm test
       - run: npm run backend:test
       - run: npm run build
+      - name: Exercise both voice modes with local providers
+        run: xvfb-run -a node scripts/test-realtime-smoke.mjs
