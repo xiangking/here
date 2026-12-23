@@ -50,6 +50,8 @@
         "to": "backend",
         "filter": [
           "**/*",
+          "!**/.env",
+          "!**/.env.*",
           "!.venv/**/*",
           "!.runtime-build/**/*",
           "!__pycache__/**/*",

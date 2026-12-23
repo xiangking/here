@@ -31,7 +31,7 @@ Resolution priority, highest first:
 
 So `.env.local` always wins over `.env` inside one directory, and the directory closest to the running backend wins over the repository root. Values may be quoted, `#` comments and a UTF-8 BOM are handled, and `export KEY=value` is accepted.
 
-API keys can be provided through environment variables instead of writing them into YAML files. The resolution order depends on the service (see sections below).
+Electron excludes `.env` and `.env.*` files from bundled backend resources. Set credentials separately on the target machine. The resolution order depends on the service (see sections below).
 
 ## Provider Profiles
 
@@ -62,23 +62,16 @@ When a profile's `api_key` field is empty, the system looks up the key in this o
 
 1. The environment variable named in `api_key_env` (e.g. `SILICONFLOW_API_KEY`)
 2. A guessed env var based on the profile name: `{PROFILE_NAME_UPPER}_API_KEY`
-3. `OPENAI_API_KEY` as a final fallback
+
+Shared `OPENAI_API_KEY` and `SILICONFLOW_API_KEY` variables are restricted to their respective HTTPS endpoints on port 443 (`api.openai.com`, `api.siliconflow.cn` and `api.siliconflow.com`). Give custom endpoints their own dedicated variable via `api_key_env`.
 
 ### Priority
 
-Explicit per-service fields always override profile values. This preserves full backward compatibility with configurations that predate the profile system.
+A bound profile with both a URL and a resolved key supplies the pair together, overriding saved service values. If either is missing, the service uses its own configuration in full. Model, voice and image options remain per service. Clear the profile binding to use the service settings directly.
 
 ## Agent Backend
 
-Configured via `agent_backend` (`auto` / `internal-agent` / `hermes-agent`) and the `internal_agent_*` fields. When `agent_profile` is set and `internal_agent_base_url` / `internal_agent_api_key` are left empty, values are inherited from the profile.
-
-The Internal Agent uses the OpenAI Python SDK internally. The environment variable fallback chain in `internal_agent/agent.py` is:
-
-```
-{PROVIDER}_API_KEY  ->  OPENAI_API_KEY  ->  API_KEY
-```
-
-where `{PROVIDER}` is derived from `internal_agent_provider` (e.g. `siliconflow` -> `SILICONFLOW_API_KEY`).
+With `agent_backend: auto`, setting `agent_profile` selects the Internal Agent. Explicit `hermes-agent` ignores the binding. Without a configured key, the Internal Agent uses the matching vendor variable for supported endpoints. Other providers can set `{PROVIDER}_API_KEY` using their own provider name. The generic `API_KEY` fallback is disabled.
 
 ## TTS (Text-to-Speech)
 
@@ -90,7 +83,7 @@ When `tts_provider` is `openai-tts` and `tts_profile` points to a valid profile,
 
 Configured via `t2i_provider` and `t2i_extra_configs`. Supported providers: `image-api`, `xai-grok-imagine`, `openai-gpt-image`.
 
-When `t2i_profile` points to a valid profile, the `api_url` (from profile `base_url`) and `api_key` are injected automatically. Model and size settings remain in `t2i_extra_configs`.
+When `t2i_provider` is `openai-gpt-image` and `t2i_profile` points to a valid profile, the `api_url` (from profile `base_url`) and `api_key` are injected automatically. Model and size settings remain in `t2i_extra_configs`.
 
 ## Provider-Specific Notes
 

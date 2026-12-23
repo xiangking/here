@@ -264,6 +264,44 @@ class ProviderProfileTests(unittest.TestCase):
         self.assertEqual(cfg["base_url"], "https://api.openai.com/v1")
         self.assertEqual(cfg["api_key"], "")
 
+    def test_profile_pair_replaces_adapter_defaults_and_stale_keys(self) -> None:
+        url = "https://api.siliconflow.cn/v1"
+        manager = self._boot_manager({
+            "provider_profiles": {"sf": {"base_url": url, "api_key": "sf-key"}},
+            "tts_profile": "sf", "t2i_profile": "sf",
+        })
+        for kind, provider, field, resolve in (
+            ("tts", "openai-tts", "base_url", manager.merged_tts_factory_kwargs),
+            ("t2i", "openai-gpt-image", "api_url", manager.merged_t2i_factory_kwargs),
+        ):
+            for values in ({field: "https://api.openai.com/v1", "api_key": ""}, {"api_key": "old"}):
+                with self.subTest(kind=kind, values=values):
+                    manager.set_adapter_extra_config(kind, provider, values)
+                    kwargs = resolve(provider, {})
+                    self.assertEqual((kwargs[field], kwargs["api_key"]), (url, "sf-key"))
+
+    def test_incomplete_profile_leaves_service_pair_intact(self) -> None:
+        self._env(SF_API_KEY=None)
+        manager = self._boot_manager({
+            "provider_profiles": {"sf": {"base_url": "https://api.siliconflow.cn/v1"}},
+            "tts_profile": "sf", "t2i_profile": "sf",
+        })
+        for provider, field, resolve in (
+            ("openai-tts", "base_url", manager.merged_tts_factory_kwargs),
+            ("openai-gpt-image", "api_url", manager.merged_t2i_factory_kwargs),
+        ):
+            self.assertEqual(resolve(provider, {"api_key": "local"}), {"api_key": "local"})
+            self.assertNotIn(field, resolve(provider, {}))
+
+    def test_vendor_variable_cannot_be_redirected_by_profile_name_or_env(self) -> None:
+        self._env(OPENAI_API_KEY="openai", SILICONFLOW_API_KEY="sf", PRIVATE_PROXY_API_KEY=None)
+        manager = self._boot_manager({"provider_profiles": {
+            "openai": {"base_url": "https://other.example.org/v1"},
+            "private-proxy": {"base_url": "https://other.example.org/v1", "api_key_env": "SILICONFLOW_API_KEY"},
+        }})
+        for name in ("openai", "private-proxy"):
+            self.assertEqual(manager.resolve_provider_profile(name)["api_key"], "")
+
     def test_tts_profile_only_injected_into_openai_tts(self) -> None:
         """共享档案凭据不能注入到 ElevenLabs 等其它厂商适配器。"""
         manager = self._boot_manager(

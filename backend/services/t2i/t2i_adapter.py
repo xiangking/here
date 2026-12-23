@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import requests
 
 from services.t2i.protocols import T2IAdapter
+from services.config.provider_keys import env_key_for_url
 
 
 DEFAULT_FAL_BASE_URL = "https://fal.run"
@@ -20,22 +21,6 @@ DEFAULT_OPENROUTER_GROK_MODEL = "x-ai/grok-imagine-image-quality"
 DEFAULT_OPENROUTER_GROK_MODEL_PAGE_URL = f"https://openrouter.ai/{DEFAULT_OPENROUTER_GROK_MODEL}/api"
 LEGACY_XAI_GROK_MODELS = {"grok-imagine-image-quality", "grok-imagine-image"}
 FAL_GROK_MODELS = {DEFAULT_FAL_GROK_ENDPOINT, *LEGACY_XAI_GROK_MODELS}
-
-
-# 只有在 api_url 确实指向某厂商时才读取它的环境变量，避免把 OpenAI 密钥
-# 当作 Bearer 发往第三方端点（评审 High）。
-_HOST_ENV_KEYS = (
-    ("openai.com", "OPENAI_API_KEY"),
-    ("siliconflow", "SILICONFLOW_API_KEY"),
-)
-
-
-def _env_key_for_host(api_url: str) -> str:
-    host = str(api_url or "").lower()
-    for marker, env_name in _HOST_ENV_KEYS:
-        if marker in host:
-            return os.environ.get(env_name, "")
-    return ""
 
 
 def _normalize_image_generation_url(api_url: str) -> str:
@@ -717,7 +702,7 @@ class OpenAIGPTImageAdapter(ImageAPIAdapter):
             **kwargs,
         )
         # 按最终生效的 api_url 决定可读的环境变量，不再跨供应商回退。
-        self.api_key = str(api_key or _env_key_for_host(self.api_url) or "").strip()
+        self.api_key = str(api_key or env_key_for_url(self.api_url) or "").strip()
         self.size = str(size or "auto").strip()
         self.quality = str(quality or "auto").strip()
         self.background = str(background or "auto").strip()

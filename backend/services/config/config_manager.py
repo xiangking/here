@@ -9,6 +9,7 @@ from typing import Dict, Any, List, Optional, Union
 from pydantic import ValidationError
 from services.config.schema import AppConfig, Character, ApiConfig, SystemConfig, Background, ProviderProfile
 import traceback
+from services.config.provider_keys import env_key_for_url
 from core.delivery.models import DELIVERY_CHANNELS
 
 SYSTEM_CHARACTER_NAME = "here_system"
@@ -564,17 +565,10 @@ class ConfigManager:
         provider = str(getattr(api, "internal_agent_provider", "") or "").strip()
         model = str(getattr(api, "internal_agent_model", "") or "").strip()
 
-        # Profile 覆盖：base_url 与 api_key 必须成对来自同一来源。
-        # schema 里 internal_agent_base_url 默认就是 OpenAI 地址，若仅按「显式字段为空」
-        # 判断，档案的 base_url 永远进不来，却会把档案的 key 配到 OpenAI 端点上；
-        # 反过来，档案只有 base_url 没有 key 时，也不能让下游的 OPENAI_API_KEY 回退
-        # 把 OpenAI 密钥发往第三方主机。因此只在档案 url + key 都齐全时整体采用。
-        profile = self.resolve_provider_profile(getattr(api, "agent_profile", ""))
-        profile_url = str((profile or {}).get("base_url") or "").strip()
-        profile_key = str((profile or {}).get("api_key") or "").strip()
-        if profile_url and profile_key:
-            explicit_url = profile_url
-            explicit_key = profile_key
+        profile = self._profile_pair(api.agent_profile, "base_url")
+        if profile:
+            explicit_url = profile["base_url"]
+            explicit_key = profile["api_key"]
 
         return {
             "provider": provider,
@@ -595,22 +589,25 @@ class ConfigManager:
         if profile is None:
             return {}
 
-        import os as _os
         base_url = str(getattr(profile, "base_url", "") or "").strip()
         api_key = str(getattr(profile, "api_key", "") or "").strip()
 
-        # 只在档案自身的 api_key_env / 档案名猜测的环境变量里取 key。
-        # 不再回退到 OPENAI_API_KEY：非 OpenAI 档案（例如 siliconflow）
-        # 会把 OpenAI 密钥误发往第三方端点，属于密钥泄漏风险。
         if not api_key:
-            env_name = str(getattr(profile, "api_key_env", "") or "").strip()
+            env_name = str(profile.api_key_env or "").strip()
             if env_name:
-                api_key = _os.environ.get(env_name, "")
+                api_key = env_key_for_url(base_url, env_name)
             if not api_key:
-                guessed_env = name.upper().replace("-", "_").replace(" ", "_") + "_API_KEY"
-                api_key = _os.environ.get(guessed_env, "")
-
+                guessed = name.upper().replace("-", "_").replace(" ", "_") + "_API_KEY"
+                api_key = env_key_for_url(base_url, guessed)
         return {"base_url": base_url, "api_key": api_key}
+
+    def _profile_pair(self, name: str, url_field: str) -> Dict[str, str]:
+        # The UI may have saved the adapter's default URL alongside an empty key.
+        # Never combine a single profile field with those per-service settings.
+        profile = self.resolve_provider_profile(name)
+        if not profile.get("base_url") or not profile.get("api_key"):
+            return {}
+        return {url_field: profile["base_url"], "api_key": profile["api_key"]}
 
     def get_adapter_extra_config(self, kind: str, provider_key: str) -> Dict[str, Any]:
         """读取某类适配器在指定 provider/slug 下的扩展配置（扁平 dict）。"""
@@ -660,25 +657,10 @@ class ConfigManager:
         if cls is None:
             return out
 
-        # 先合并扩展配置，但跳过空值：extra 里的 base_url: '' / api_key: '' 这类占位
-        # 不应把后面注入的档案值覆盖成空串。
         extra = self.get_adapter_extra_config("tts", slug)
-        for key, value in filter_kwargs_for_ctor(cls, extra).items():
-            if value is None or value == "":
-                continue
-            out[key] = value
-
-        # Profile 注入：只有 OpenAI-compatible 的 openai-tts 才接受档案的 base_url/api_key。
-        # 注入到 ElevenLabs / MiniMax / Fish Audio 等于把共享凭据发到别家端点。
+        out.update(filter_kwargs_for_ctor(cls, extra))
         if slug == "openai-tts":
-            profile = self.resolve_provider_profile(
-                getattr(self.config.api_config, "tts_profile", "")
-            )
-            if profile:
-                if profile["base_url"] and not out.get("base_url"):
-                    out["base_url"] = profile["base_url"]
-                if profile["api_key"] and not out.get("api_key"):
-                    out["api_key"] = profile["api_key"]
+            out.update(self._profile_pair(self.config.api_config.tts_profile, "base_url"))
         return out
 
     def merged_t2i_factory_kwargs(self, adapter_name: str, base_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -691,23 +673,10 @@ class ConfigManager:
         if cls is None:
             return out
 
-        # 同样跳过 extra 里的空值，避免把已注入的档案字段覆盖成空串。
         extra = self.get_adapter_extra_config("t2i", name)
-        for key, value in filter_kwargs_for_ctor(cls, extra).items():
-            if value is None or value == "":
-                continue
-            out[key] = value
-
-        # Profile 注入：只有 OpenAI-compatible 的 openai-gpt-image 才使用 t2i_profile。
+        out.update(filter_kwargs_for_ctor(cls, extra))
         if name == "openai-gpt-image":
-            profile = self.resolve_provider_profile(
-                getattr(self.config.api_config, "t2i_profile", "")
-            )
-            if profile:
-                if profile["base_url"] and not out.get("api_url"):
-                    out["api_url"] = profile["base_url"]
-                if profile["api_key"] and not out.get("api_key"):
-                    out["api_key"] = profile["api_key"]
+            out.update(self._profile_pair(self.config.api_config.t2i_profile, "api_url"))
         return out
 
     def get_base_font_size(self) -> int:
