@@ -427,6 +427,6 @@ class ConfigManager:
 
         extra = self.get_adapter_extra_config("t2i", name)
         out.update(filter_kwargs_for_ctor(cls, extra))
-        if name == "openai-gpt-image":
+        if name in {"openai-gpt-image", "openai-responses-image"}:
             out.update(self._profile_pair(self.config.api_config.t2i_profile, "api_url"))
         return out

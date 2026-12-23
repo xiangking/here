@@ -116,18 +116,30 @@ def _emit_dialog(
             hooks.event("bgm", {"path": path, "request_id": request_id})
         return
     if match_cg_name(name):
-        path = ""
-        if self.t2i is not None and text:
-            if publish:
-                hooks.event("status", {"text": "正在生成场景图…", "busy": True})
-            path = str(self.t2i.t2i(text) or "")
-        if publish:
+        if not publish:
+            return
+        manager = self.t2i
+        generation = self.chat_generation
+
+        def show(path: str) -> None:
+            if generation != self.chat_generation or self.t2i is not manager:
+                return
             hooks.event("cg", {
                 "path": path,
                 "caption": text,
                 "background_only": "no person" in text.lower(),
                 "request_id": request_id,
             })
+
+        if manager is None or not text:
+            show("")
+            return
+        try:
+            job = self.image_jobs.submit(f"cg:{generation}:{text}", lambda: str(manager.t2i(text) or ""))
+        except RuntimeError:
+            show("")
+            return
+        job.add_done_callback(lambda done: show("" if done.cancelled() or done.exception() else done.result()))
         return
     item = self._append_history(
         "assistant",

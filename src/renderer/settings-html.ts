@@ -52,6 +52,8 @@ const schemaLabels: Record<"tts" | "asr" | "t2i", Record<string, string>> = {
     api_style: "API 类型",
     api_format: "请求格式",
     default_model: "模型",
+    main_model: "主模型",
+    image_model: "生图模型",
     aspect_ratio: "画面比例",
     image_size: "图像尺寸",
     size: "图像尺寸",
@@ -81,8 +83,13 @@ const adapterLabels: Record<"tts" | "asr" | "t2i", Record<string, string>> = {
   },
   t2i: {
     "image-api": "兼容图像 API",
-    "xai-grok-imagine": "xAI Grok Imagine",
-    "openai-gpt-image": "OpenAI GPT Image",
+    "xai-grok-imagine": "Grok Imagine（已有配置）",
+    "xai-image": "xAI Grok Imagine",
+    "fal-image": "fal.ai · Grok Imagine",
+    "openrouter-image": "OpenRouter 图像",
+    "gemini-image": "Google Gemini",
+    "openai-gpt-image": "OpenAI GPT Image (Images)",
+    "openai-responses-image": "OpenAI Responses",
   },
 };
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import mimetypes
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 import requests
+from PIL import Image
 
 from services.t2i.protocols import T2IAdapter
 from services.config.provider_keys import env_key_for_url
@@ -17,8 +19,9 @@ DEFAULT_FAL_BASE_URL = "https://fal.run"
 DEFAULT_FAL_GROK_ENDPOINT = "xai/grok-imagine-image"
 DEFAULT_FAL_GROK_EDIT_URL = f"{DEFAULT_FAL_BASE_URL}/{DEFAULT_FAL_GROK_ENDPOINT}/edit"
 DEFAULT_OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_GROK_MODEL = "x-ai/grok-imagine-image-quality"
-DEFAULT_OPENROUTER_GROK_MODEL_PAGE_URL = f"https://openrouter.ai/{DEFAULT_OPENROUTER_GROK_MODEL}/api"
+GROK_MODEL = "grok-imagine-image-2.0"
+GROK_URL = "https://api.grok.com/v1"
+DEFAULT_OPENROUTER_GROK_MODEL = "x-ai/" + GROK_MODEL
 
 
 def _normalize_image_generation_url(api_url: str) -> str:
@@ -45,17 +48,8 @@ def _normalize_image_edit_url(api_url: str) -> str:
     return f"{url}/v1/images/edits"
 
 
-def _looks_like_fal_url(api_url: str) -> bool:
-    parsed = urlparse(str(api_url or ""))
-    host = parsed.netloc.lower()
-    path = parsed.path.lower()
-    return "fal.run" in host or not path.endswith("/v1/images/generations")
-
-
 def _looks_like_openrouter_url(api_url: str) -> bool:
-    parsed = urlparse(str(api_url or ""))
-    host = parsed.netloc.lower()
-    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+    return urlparse(str(api_url or "")).hostname == "openrouter.ai"
 
 
 def _normalize_openrouter_chat_url(api_url: str) -> str:
@@ -88,14 +82,26 @@ def _openrouter_model_from_url(api_url: str) -> str:
     return ""
 
 
-def _normalize_openrouter_model(default_model: Optional[str], api_url: str) -> str:
-    url_model = _openrouter_model_from_url(api_url)
-    model = str(default_model or "").strip()
-    if model and model != DEFAULT_FAL_GROK_ENDPOINT:
-        return model
-    if url_model:
-        return url_model
-    return DEFAULT_OPENROUTER_GROK_MODEL
+def _grok_model(model: str | None, *, router: bool) -> str:
+    name = str(model or "").strip()
+    if name in {"", DEFAULT_FAL_GROK_ENDPOINT, "grok-imagine-image-quality", "grok-imagine-image-pro",
+                "x-ai/grok-imagine-image-quality", "x-ai/grok-imagine-image-pro", GROK_MODEL,
+                DEFAULT_OPENROUTER_GROK_MODEL}:
+        return DEFAULT_OPENROUTER_GROK_MODEL if router else GROK_MODEL
+    return name
+
+
+def save_generated_image(data: bytes, target: Path, *, transparent: bool = False) -> str:
+    """Check the actual file format before publishing a cache entry."""
+    with Image.open(io.BytesIO(data)) as image:
+        image.load()
+        if transparent and image.convert("RGBA").getchannel("A").getextrema()[0] == 255:
+            raise ValueError("未返回透明背景")
+        if target.suffix.lower() == ".png" and image.format != "PNG":
+            image.save(target, format="PNG")
+        else:
+            target.write_bytes(data)
+    return str(target.absolute())
 
 
 def _is_http_url(value: str) -> bool:
@@ -328,168 +334,102 @@ class ImageAPIAdapter(T2IAdapter):
 
 
 class XAIGrokImagineAdapter(ImageAPIAdapter):
-    """xAI image-generation adapter.
+    """Read the prior combined settings as well as dedicated provider entries."""
 
-    This keeps xAI/Grok Imagine as one provider in the same T2I registry used by
-    future image APIs. The request/response shape is OpenAI-compatible.
-    """
+    style = ""
+    default_url = ""
+    model = DEFAULT_FAL_GROK_ENDPOINT
 
     def __init__(
-        self,
-        api_url: str = "",
-        api_key: str = "",
-        default_model: Optional[str] = DEFAULT_FAL_GROK_ENDPOINT,
-        timeout_s: float = 300.0,
-        api_style: str = "fal",
-        fal_application: str = "",
-        aspect_ratio: str = "1:1",
-        image_size: str = "auto",
-        output_format: str = "jpeg",
-        **kwargs: Any,
-    ) -> None:
-        self.raw_api_url = str(api_url or "").strip()
-        self.api_style = str(api_style or "fal").strip().lower()
-        if _looks_like_openrouter_url(self.raw_api_url):
-            self.api_style = "openrouter"
-        self.aspect_ratio = str(aspect_ratio or "1:1").strip()
-        self.image_size = str(image_size or "auto").strip()
-        self.output_format = str(output_format or "jpeg").strip()
-        endpoint = str(fal_application or default_model or DEFAULT_FAL_GROK_ENDPOINT).strip().strip("/")
-        self.fal_proxy_url, endpoint, self.fal_generation_url, self.fal_edit_url = _split_fal_url(
-            api_url,
-            endpoint,
-        )
-        self.fal_application = endpoint
-        effective_model = (
-            _normalize_openrouter_model(default_model, self.raw_api_url)
-            if self._use_openrouter_style(self.raw_api_url, self.api_style)
-            else default_model
-        )
-        if self._use_openrouter_style(api_url, self.api_style):
-            openai_api_url = _normalize_openrouter_chat_url(api_url)
-        elif self._use_fal_style(api_url, self.api_style):
-            openai_api_url = self.fal_edit_url
-        else:
-            openai_api_url = _normalize_image_generation_url(api_url)
-        super().__init__(
-            api_url=openai_api_url,
-            default_model=effective_model,
-            timeout_s=timeout_s,
-            api_format="openai",
-            **kwargs,
-        )
-        if api_key:
-            resolved_api_key = api_key
-        elif self._use_openrouter_style(self.raw_api_url, self.api_style):
-            resolved_api_key = (
-                os.environ.get("OPENROUTER_API_KEY", "")
-                or os.environ.get("XAI_API_KEY", "")
-                or os.environ.get("FAL_KEY", "")
+        self, api_url: str = "", api_key: str = "", default_model: Optional[str] = None,
+        timeout_s: float = 300, api_style: str = "auto", fal_application: str = "",
+        aspect_ratio: str = "1:1", image_size: str = "auto", output_format: str = "png",
+        quality: str = "auto",
+    ):
+        url = str(api_url or self.default_url).strip().rstrip("/")
+        host = urlparse(url).hostname
+        known_style = {"fal.run": "fal", "api.grok.com": "openai", "api.x.ai": "openai",
+                       "openrouter.ai": "openrouter"}.get(host)
+        requested = self.style or str(api_style or "auto").lower()
+        if requested != "auto" and known_style and requested != known_style:
+            raise ValueError("接口地址与所选生图引擎不匹配")
+        style = known_style or requested
+        if style == "auto":
+            style = "openai" if url else "fal"
+        self.api_style = style
+        self.aspect_ratio = aspect_ratio
+        self.image_size = image_size
+        self.quality = quality
+        self.output_format = output_format
+        if style == "fal":
+            _, model, url, self.fal_edit_url = _split_fal_url(
+                url, fal_application or default_model or DEFAULT_FAL_GROK_ENDPOINT,
             )
+            key_name = "FAL_KEY"
+        elif style == "openrouter":
+            model = _grok_model(_openrouter_model_from_url(url) or default_model, router=True)
+            url = _normalize_openrouter_chat_url(url)
+            key_name = "OPENROUTER_API_KEY"
+        elif style == "openai":
+            model = _grok_model(default_model, router=False)
+            url = _normalize_image_generation_url((url or GROK_URL).removesuffix("/images/edits"))
+            key_name = "XAI_API_KEY"
         else:
-            resolved_api_key = (
-                os.environ.get("FAL_KEY", "")
-                or os.environ.get("XAI_API_KEY", "")
-                or os.environ.get("OPENROUTER_API_KEY", "")
-            )
-        self.api_key = str(resolved_api_key or "").strip()
+            raise ValueError("不支持的 Grok API 类型")
+        super().__init__(api_url=url, default_model=model, timeout_s=timeout_s, api_format="openai")
+        self.api_key = str(api_key or "").strip() or env_key_for_url(self.api_url, key_name)
 
     @classmethod
     def get_config_schema(cls) -> dict[str, dict]:
-        return {
-            "api_url": {
-                "type": "str",
-                "label": "Grok API URL",
-                "default": DEFAULT_FAL_GROK_EDIT_URL,
-            },
-            "api_key": {
-                "type": "password",
-                "label": "fal/xAI/OpenRouter API Key",
-                "default": "",
-            },
-            "api_style": {
-                "type": "select",
-                "label": "API style",
-                "default": "fal",
-                "choices": ["auto", "fal", "openrouter", "openai"],
-            },
-            "default_model": {
-                "type": "str",
-                "label": "Model",
-                "default": DEFAULT_FAL_GROK_ENDPOINT,
-            },
-            "aspect_ratio": {
-                "type": "select",
-                "label": "Aspect ratio",
-                "default": "1:1",
-                "choices": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9", "2:1"],
-            },
-            "image_size": {
-                "type": "select",
-                "label": "Image size",
-                "default": "auto",
-                "choices": ["auto", "1K", "2K", "4K", "0.5K"],
-            },
-            "output_format": {
-                "type": "select",
-                "label": "Output format",
-                "default": "jpeg",
-                "choices": ["jpeg", "png", "webp"],
-            },
-            "timeout_s": {
-                "type": "float",
-                "label": "请求超时（秒）",
-                "default": 300.0,
-                "min": 1.0,
-                "max": 600.0,
-                "step": 1.0,
-            },
+        ratios = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2",
+                  "19.5:9", "9:19.5", "20:9", "9:20"]
+        if cls.style != "fal":
+            ratios += ["21:9", "5:2"]
+        sizes = ["auto", "1K", "2K"]
+        if cls.style in ("openrouter", ""):
+            sizes += ["4K", "0.5K"]
+        schema = {
+            "api_url": {"type": "str", "default": cls.default_url},
+            "api_key": {"type": "password", "default": ""},
+            "default_model": {"type": "str", "default": cls.model},
+            "aspect_ratio": {"type": "select", "default": "1:1", "choices": ratios},
+            "image_size": {"type": "select", "default": "auto", "choices": sizes},
+            "timeout_s": {"type": "float", "default": 300, "min": 1, "max": 1800},
         }
-
-    @staticmethod
-    def _use_fal_style(api_url: str, api_style: str) -> bool:
-        style = str(api_style or "fal").strip().lower()
-        if _looks_like_openrouter_url(api_url) or style == "openrouter":
-            return False
-        if style == "fal":
-            return True
-        if style == "openai":
-            return False
-        return _looks_like_fal_url(api_url)
-
-    @staticmethod
-    def _use_openrouter_style(api_url: str, api_style: str) -> bool:
-        style = str(api_style or "fal").strip().lower()
-        return style == "openrouter" or _looks_like_openrouter_url(api_url)
+        if not cls.style:
+            schema["api_style"] = {"type": "select", "default": "auto", "choices": ["auto", "fal", "openrouter", "openai"]}
+        if cls.style in ("openai", ""):
+            schema["quality"] = {"type": "select", "default": "auto", "choices": ["auto", "low", "medium"]}
+        if cls.style in ("fal", ""):
+            schema["output_format"] = {"type": "select", "default": "png", "choices": ["jpeg", "png", "webp"]}
+        return schema
 
     def _openrouter_payload(self, prompt: str, **kwargs) -> dict[str, Any]:
         reference_image_path = str(kwargs.get("reference_image_path") or "").strip()
         content: str | list[dict[str, Any]]
         if reference_image_path:
-            try:
-                image_url = (
-                    reference_image_path
-                    if _is_http_url(reference_image_path) or reference_image_path.startswith("data:")
-                    else _file_to_data_url(reference_image_path)
-                )
-            except Exception as exc:
-                raise RuntimeError(f"cannot read reference image: {exc}") from exc
+            image_url = (
+                reference_image_path
+                if _is_http_url(reference_image_path) or reference_image_path.startswith("data:")
+                else _file_to_data_url(reference_image_path)
+            )
             content = [
                 {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {"url": image_url}},
             ]
         else:
             content = prompt
-        raw_modalities = kwargs.get("modalities") or ["image"]
+        model = _grok_model(kwargs.get("model") or self.current_model, router=True)
+        raw_modalities = kwargs.get("modalities") or (["image", "text"] if model.startswith("google/") else ["image"])
         modalities = [raw_modalities] if isinstance(raw_modalities, str) else list(raw_modalities)
         payload: dict[str, Any] = {
-            "model": str(kwargs.get("model") or self.current_model or DEFAULT_OPENROUTER_GROK_MODEL),
+            "model": model,
             "messages": [{"role": "user", "content": content}],
             "modalities": modalities,
         }
         image_config = dict(kwargs.get("image_config") or {})
         aspect_ratio = str(kwargs.get("aspect_ratio") or self.aspect_ratio or "").strip()
-        if aspect_ratio:
+        if aspect_ratio and aspect_ratio != "auto":
             image_config.setdefault("aspect_ratio", aspect_ratio)
         image_size = str(kwargs.get("image_size") or kwargs.get("size") or self.image_size or "").strip()
         if image_size and image_size.lower() != "auto":
@@ -501,156 +441,70 @@ class XAIGrokImagineAdapter(ImageAPIAdapter):
             payload.update(extra)
         return payload
 
-    def generate_image(
-        self, prompt: str, file_path: Optional[str] = None, **kwargs
-    ) -> Optional[str]:
+    def _request(self, prompt: str, **options) -> tuple[str, dict, str]:
+        if self.api_style == "openrouter":
+            return self.api_url, self._openrouter_payload(prompt, **options), f"Bearer {self.api_key}"
+
+        reference = str(options.get("reference_image_path") or "").strip()
+        if reference and not _is_http_url(reference) and not reference.startswith("data:image/"):
+            reference = _file_to_data_url(reference)
+        url = self.api_url
+        ratio = options.get("aspect_ratio") or self.aspect_ratio
+        resolution = str(options.get("resolution") or options.get("image_size") or self.image_size).lower()
+        body = {"prompt": prompt, "aspect_ratio": ratio}
+        if resolution in ("1k", "2k"):
+            body["resolution"] = resolution
+        if self.api_style == "fal":
+            body["num_images"] = int(options.get("num_images") or options.get("n") or 1)
+            body["output_format"] = options.get("output_format") or self.output_format
+            if reference:
+                url = self.fal_edit_url
+                body["image_urls"] = [reference]
+            return url, body, f"Key {_clean_fal_key(self.api_key)}"
+
+        body.update(model=self.current_model, n=int(options.get("n") or 1), response_format="b64_json")
+        if self.current_model == GROK_MODEL:
+            body["quality"] = options.get("quality") or self.quality
+        if reference:
+            url = _normalize_image_edit_url(url)
+            body["image"] = {"type": "image_url", "url": reference}
+        return url, body, f"Bearer {self.api_key}"
+
+    def generate_image(self, prompt: str, file_path: Optional[str] = None, **kwargs) -> Optional[str]:
         if not self.api_key:
-            print("xAI image generation failed: missing FAL_KEY/XAI_API_KEY or api_key.")
+            print(f"Missing image API key ({self.api_style})")
             return None
-        if self._use_openrouter_style(self.raw_api_url, self.api_style):
-            return self._generate_openrouter_image(prompt, file_path=file_path, **kwargs)
-        if self._use_fal_style(self.raw_api_url, self.api_style):
-            return self._generate_fal_image(prompt, file_path=file_path, **kwargs)
-        payload = self._payload(prompt, api_format="openai", **kwargs)
-        headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            response = requests.post(
-                self.api_url,
-                json=payload,
-                headers=headers,
-                timeout=self.timeout_s,
-            )
-            response.raise_for_status()
-            data = response.json()
-            image_data = self._first_image_bytes(data)
-            if image_data is None:
-                print("xAI image API returned no usable image payload.")
+            url, body, auth = self._request(prompt, **kwargs)
+            response = requests.post(url, headers={"Authorization": auth}, json=body,
+                                     timeout=self.timeout_s, allow_redirects=False)
+            if response.status_code != 200:
+                print(f"Image request failed ({self.api_style}, HTTP {response.status_code})")
                 return None
-            if not file_path:
-                file_path = os.path.join(os.getcwd(), "temp_xai_image.png")
-            with open(file_path, "wb") as f:
-                f.write(image_data)
-            return os.path.abspath(file_path)
-        except Exception as e:
-            print(f"xAI image generation failed: {e}")
-            return None
-
-    def _generate_openrouter_image(
-        self, prompt: str, file_path: Optional[str] = None, **kwargs
-    ) -> Optional[str]:
-        try:
-            payload = self._openrouter_payload(prompt, **kwargs)
-        except Exception as e:
-            print(f"OpenRouter Grok Imagine generation failed: {e}")
-            return None
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        try:
-            response = requests.post(
-                self.api_url,
-                json=payload,
-                headers=headers,
-                timeout=self.timeout_s,
-            )
-            if response.status_code >= 400:
-                preview = response.text[:500].replace("\n", " ")
-                raise RuntimeError(
-                    f"openrouter_response_error status={response.status_code} url={self.api_url} body={preview}"
-                )
-            data = response.json()
-            image_data = self._first_image_bytes(data)
-            if image_data is None:
-                print("OpenRouter Grok Imagine API returned no usable image payload.")
+            data = self._first_image_bytes(response.json())
+            if not data:
                 return None
-            if not file_path:
-                file_path = os.path.join(os.getcwd(), "temp_openrouter_grok_image.png")
-            with open(file_path, "wb") as f:
-                f.write(image_data)
-            return os.path.abspath(file_path)
-        except Exception as e:
-            print(f"OpenRouter Grok Imagine generation failed: {e}")
+            return save_generated_image(data, Path(file_path or "temp_xai_image.png"))
+        except (OSError, ValueError, TypeError, Image.DecompressionBombError) as exc:
+            print(f"Image generation failed ({self.api_style}, {type(exc).__name__})")
             return None
 
-    def _generate_fal_image(
-        self, prompt: str, file_path: Optional[str] = None, **kwargs
-    ) -> Optional[str]:
-        reference_image_path = str(kwargs.get("reference_image_path") or "").strip()
-        output_format = str(kwargs.get("output_format") or self.output_format or "jpeg").strip()
-        body: dict[str, Any] = {
-            "prompt": prompt,
-            "num_images": int(kwargs.get("num_images", kwargs.get("n", 1)) or 1),
-            "output_format": output_format,
-        }
-        url = self.fal_generation_url
-        if reference_image_path:
-            try:
-                body["image_url"] = self._fal_reference_image_url(reference_image_path)
-            except Exception as exc:
-                print(f"xAI Grok Imagine edit failed: cannot read reference image: {exc}")
-                return None
-            url = self.fal_edit_url
-        else:
-            body["aspect_ratio"] = str(kwargs.get("aspect_ratio") or self.aspect_ratio or "1:1")
-        token = f"Key {_clean_fal_key(self.api_key)}"
-        headers = {"Authorization": token, "Content-Type": "application/json"}
-        try:
-            data = self._call_fal(body, url=url, headers=headers)
-            image_data = self._first_image_bytes(data)
-            if image_data is None:
-                print("xAI Grok Imagine API returned no usable image payload.")
-                return None
-            if not file_path:
-                file_path = os.path.join(os.getcwd(), f"temp_xai_image.{output_format}")
-            with open(file_path, "wb") as f:
-                f.write(image_data)
-            return os.path.abspath(file_path)
-        except Exception as e:
-            print(f"xAI Grok Imagine generation failed: {e}")
-            return None
 
-    def _fal_reference_image_url(self, reference_image_path: str) -> str:
-        if _is_http_url(reference_image_path):
-            return reference_image_path
-        image_path = Path(reference_image_path).expanduser()
-        if not image_path.is_file():
-            raise FileNotFoundError(reference_image_path)
-        return self._upload_fal_reference_image(image_path)
+class GrokImageAdapter(XAIGrokImagineAdapter):
+    style = "openai"
+    default_url = GROK_URL
+    model = GROK_MODEL
 
-    def _upload_fal_reference_image(self, image_path: Path) -> str:
-        try:
-            import fal_client
-        except ImportError as exc:
-            raise RuntimeError(
-                "fal-client is required to upload local reference images for Grok Imagine edit."
-            ) from exc
-        client = fal_client.SyncClient(
-            key=_clean_fal_key(self.api_key),
-            default_timeout=self.timeout_s,
-        )
-        uploaded_url = str(client.upload_file(image_path))
-        if not uploaded_url.strip():
-            raise RuntimeError("fal upload returned an empty reference image URL.")
-        return uploaded_url
 
-    def _call_fal(self, body: dict[str, Any], *, url: str, headers: dict[str, str]) -> Any:
-        return self._post_json(url, body, headers)
+class FalImageAdapter(XAIGrokImagineAdapter):
+    style = "fal"
+    default_url = DEFAULT_FAL_BASE_URL
 
-    def _post_json(self, url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
-        response = requests.post(url, json=body, headers=headers, timeout=self.timeout_s)
-        if response.status_code >= 400:
-            preview = response.text[:500].replace("\n", " ")
-            raise RuntimeError(
-                f"fal_response_error status={response.status_code} url={url} body={preview}"
-            )
-        try:
-            return response.json()
-        except ValueError as exc:
-            preview = response.text[:500].replace("\n", " ")
-            raise RuntimeError(
-                f"non_json_response status={response.status_code} url={url} body={preview}"
-            ) from exc
+
+class OpenRouterImageAdapter(XAIGrokImagineAdapter):
+    style = "openrouter"
+    default_url = DEFAULT_OPENROUTER_CHAT_COMPLETIONS_URL
+    model = DEFAULT_OPENROUTER_GROK_MODEL
 
 
 class OpenAIGPTImageAdapter(ImageAPIAdapter):

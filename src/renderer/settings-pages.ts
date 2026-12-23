@@ -29,7 +29,10 @@ export function renderSettingsPages(state: DesktopState): void {
   const asrProviders = Object.keys(state.adapter_schemas.asr || {}).map((key) => [key, adapterLabel("asr", key)]) as Array<[string, string]>;
   const activeTtsProvider = String(apiConfig.tts_provider || "none");
   const activeAsrProvider = system.asr_provider.replaceAll("-", "_");
-  const t2iProviders = Object.keys(state.adapter_schemas.t2i || {}).map((key) => [key, adapterLabel("t2i", key)]) as Array<[string, string]>;
+  const t2iProviders = Object.keys(state.adapter_schemas.t2i || {})
+    .filter(key => key !== "xai-grok-imagine" || key === apiConfig.t2i_provider
+      || key === apiConfig.selfie_provider || apiConfig.t2i_extra_configs[key])
+    .map((key) => [key, adapterLabel("t2i", key)]) as Array<[string, string]>;
   const imageApiUrl = String(apiConfig.t2i_extra_configs["image-api"]?.api_url || apiConfig.t2i_api_url || "");
   const selfieProvider = String(apiConfig.selfie_provider || apiConfig.t2i_provider || "image-api");
   const realtimeModel = apiConfig.realtime_model || DEFAULT_AUDIO_REALTIME_MODEL;
@@ -41,7 +44,7 @@ export function renderSettingsPages(state: DesktopState): void {
       ${selectField("general-language", "界面语言", system.ui_language, [["zh_CN", "简体中文"], ["en", "English"], ["ja", "日本語"], ["ko", "한국어"]])}
       ${field("general-font-size", "基础字号", system.base_font_size_px, { type: "number", min: 10, max: 60, step: 1 })}
       ${field("general-dialog-width", "对白宽度 %", system.dialog_box_width_pct, { type: "number", min: 0, max: 100, step: 1, placeholder: "0 = 使用主题默认" })}
-      ${field("general-dialog-height", "对白高度 %", system.dialog_box_height_pct, { type: "number", min: 0, max: 70, step: 1, placeholder: "0 = 自动" })}
+      ${field("general-dialog-height", "对白高度上限 %", system.dialog_box_height_pct, { type: "number", min: 0, max: 70, step: 1, placeholder: "0 = 自动" })}
     </div></div>
     <div class="form-section"><h3>桌面窗口</h3>
       ${switchRow("general-pin", "窗口置顶", "保持角色在其他窗口上方", state.window.always_on_top)}
@@ -129,7 +132,7 @@ export function renderSettingsPages(state: DesktopState): void {
       <input id="image-selfie-extra" type="hidden" value="${esc(JSON.stringify(apiConfig.selfie_extra_configs))}">
     </div><div id="selfie-schema">${selfieProvider === apiConfig.t2i_provider ? "" : schemaFields(state, "t2i", selfieProvider, apiConfig.t2i_extra_configs[selfieProvider] || {}, "selfie-t2i")}</div></div>
     <div class="form-section"><h3>桌面立绘</h3>
-      ${switchRow("image-realtime", "实时生成立绘", "按情绪与场景调用生图服务", system.sprite_realtime_enabled)}
+      ${switchRow("image-realtime", "实时生成立绘", "按情绪与场景在后台生成，开启通话视频时暂停", system.sprite_realtime_enabled)}
       <div id="image-realtime-settings" class="${system.sprite_realtime_enabled ? "" : "is-hidden"}"><div class="field-grid provider-schema">
         ${field("image-realtime-template", "实时立绘提示词模板", system.sprite_realtime_prompt_template, { type: "textarea", wide: true, rows: 4, placeholder: "自动使用内置提示词模板" })}
         ${pathField("image-cache-dir", "实时立绘缓存目录", system.sprite_realtime_cache_dir, "directory", true, "自动使用默认缓存目录")}

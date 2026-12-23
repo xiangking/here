@@ -1140,6 +1140,8 @@ class RpcBridgeTests(unittest.TestCase):
         self.assertIn("无法启动 pip 子进程", statuses[-1]["text"])
 
     def test_cg_marks_no_person_scene_as_background_only(self) -> None:
+        received = threading.Event()
+
         class FakeT2I:
             def t2i(self, prompt: str) -> str:
                 return "/tmp/generated-background.png"
@@ -1147,12 +1149,13 @@ class RpcBridgeTests(unittest.TestCase):
         events: list[tuple[str, object]] = []
         with (
             patch.object(self.backend, "t2i", FakeT2I()),
-            patch.object(rpc_bridge, "event", side_effect=lambda name, payload=None: events.append((name, payload))),
+            patch.object(rpc_bridge, "event", side_effect=lambda name, payload=None: (events.append((name, payload)), received.set())),
         ):
             self.backend._emit_dialog(
                 AgentDialogMessage(character_name="CG", speech="a room, no person in the scene"),
                 "request-cg",
             )
+            self.assertTrue(received.wait(2))
 
         cg_payload = next(payload for name, payload in events if name == "cg")
         self.assertTrue(cg_payload["background_only"])
@@ -1200,6 +1203,43 @@ class RpcBridgeTests(unittest.TestCase):
         self.assertEqual(len(fake.calls), 1)
         self.assertEqual(fake.calls[0][0], f"{payload['character_name']}|happy|park")
         self.assertEqual(first["path"], second["path"])
+
+    def test_background_sprite_shares_inflight_work_and_invalidates_cache_on_model_change(self):
+        release = threading.Event()
+        finished = threading.Event()
+        events = []
+        calls = []
+        adapter = SimpleNamespace(image_model="A")
+
+        def generate(prompt, file_path):
+            calls.append(prompt)
+            release.wait(3)
+            Path(file_path).write_bytes(b"image")
+            return file_path
+
+        def receive(name, payload):
+            if name == "sprite_ready":
+                events.append(payload)
+                if len(events) == 2:
+                    finished.set()
+
+        manager = SimpleNamespace(t2i=generate, t2i_adapter=adapter)
+        with tempfile.TemporaryDirectory() as cache, patch.object(self.backend, "t2i", manager), \
+                patch.object(rpc_bridge, "event", side_effect=receive):
+            system = self.backend.config.config.system_config
+            system.sprite_realtime_enabled = True
+            system.sprite_realtime_cache_dir = cache
+            for token in ("first", "second"):
+                result = self.backend.generate_realtime_sprite({"request_id": token})
+                self.assertTrue(result["pending"])
+            release.set()
+            self.assertTrue(finished.wait(3))
+            self.assertEqual({item["request_id"] for item in events}, {"first", "second"})
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(self.backend.generate_realtime_sprite({})["cached"])
+            adapter.image_model = "B"
+            self.assertFalse(self.backend.generate_realtime_sprite({})["cached"])
+            self.assertEqual(len(calls), 2)
 
     def test_storage_config_rolls_back_when_migration_fails(self) -> None:
         before = load_storage_paths(self.backend.paths.root)

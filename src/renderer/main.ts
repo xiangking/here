@@ -51,6 +51,7 @@ let state: DesktopState;
 let attachments: Attachment[] = [];
 let spriteTimer: number | null = null;
 let spriteLoadToken = 0;
+let spriteRequest: { id: string; token: number } | undefined;
 let currentEmotion = "neutral";
 let currentLifeTab: "life" | "contact" = "life";
 let activeSettingsTab = "general";
@@ -917,7 +918,7 @@ async function applyState(): Promise<void> {
   const dialogHidden = externalChat || (!callLayout && system.dialog_box_collapsed);
   dialogPanel.classList.toggle("is-hidden", dialogHidden);
   dialogCaption.classList.toggle("is-hidden", dialogHidden);
-  $("#dialog-component").classList.toggle("is-collapsed", dialogHidden);
+  dialogComponent.classList.toggle("is-collapsed", dialogHidden);
   $("#restore-dialog").classList.toggle("is-hidden", callLayout || !system.dialog_box_collapsed || externalChat);
   composer.classList.toggle("is-hidden", externalChat || (!callLayout && system.input_bar_collapsed));
   $("#options-panel").classList.toggle("is-hidden", externalChat || !$("#options-panel").children.length);
@@ -930,8 +931,15 @@ async function applyState(): Promise<void> {
 function setDialogVisible(visible: boolean): void {
   dialogPanel.classList.toggle("is-hidden", !visible);
   dialogCaption.classList.toggle("is-hidden", !visible);
-  $("#dialog-component").classList.toggle("is-collapsed", !visible);
+  dialogComponent.classList.toggle("is-collapsed", !visible);
   applyDialogLayout();
+}
+
+function availableDialogHeight(stageHeight: number): number {
+  const footer = stage.classList.contains("call-mode")
+    ? document.querySelector<HTMLElement>(".call-controls")?.getBoundingClientRect().height || 50
+    : 0;
+  return Math.max(1, stageHeight - footer);
 }
 
 function applyDialogLayout(): void {
@@ -951,27 +959,13 @@ function applyDialogLayout(): void {
       : `${overlayWidthPx(stageRect.width, configuredDialogWidth)}px`,
   );
   if (callLayout) {
-    // The call footer is painted inside the stage. Keep it out of the
-    // dialogue's sizing area so a short window cannot push the bubble under
-    // the controls.
-    const callControls = document.querySelector<HTMLElement>(".call-controls");
-    const callControlsHeight = callControls?.getBoundingClientRect().height
-      || Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--call-controls-height"))
-      || 50;
-    const availableHeight = Math.max(1, stageRect.height - callControlsHeight);
-    const minHeight = Math.min(58, availableHeight);
-    const maxHeight = Math.max(minHeight, Math.min(260, availableHeight * 0.55));
+    // Let text reflow size the bubble. Saved percentages only cap long subtitles.
+    const availableHeight = availableDialogHeight(stageRect.height);
     const configuredHeight = Number(state.config.system_config.dialog_box_height_pct || 0);
-    const contentHeight = Math.max(minHeight, dialogText.scrollHeight + 30);
-    const requestedHeight = configuredHeight > 0
-      ? availableHeight * Math.max(14, Math.min(70, configuredHeight)) / 100
-      : contentHeight;
-    const dialogHeight = Math.round(Math.max(minHeight, Math.min(maxHeight, requestedHeight)));
-    dialogComponent.style.height = `${dialogHeight}px`;
-    dialogComponent.style.maxHeight = `${maxHeight}px`;
-    dialogPanel.style.height = "100%";
-    dialogPanel.style.maxHeight = "none";
-    dialogCaption.style.height = "100%";
+    const limitPct = configuredHeight > 0 ? Math.min(configuredHeight, 55) : 55;
+    const limit = Math.round(Math.min(260, availableHeight * limitPct / 100));
+    dialogPanel.style.height = "";
+    dialogPanel.style.maxHeight = `${Math.max(58, limit)}px`;
     dialogPanel.style.top = "";
     dialogPanel.style.bottom = "";
     dialogCaption.style.top = "";
@@ -1083,7 +1077,7 @@ function applyDialogResize(event: PointerEvent): void {
   if (!session || event.pointerId !== session.pointerId) return;
   const stageRect = stage.getBoundingClientRect();
   const availableWidth = Math.max(1, stageRect.width);
-  const availableHeight = Math.max(1, stageRect.height);
+  const availableHeight = availableDialogHeight(stageRect.height);
   const bounds = {
     minWidth: Math.min(260, availableWidth),
     maxWidth: availableWidth,
@@ -1099,8 +1093,12 @@ function applyDialogResize(event: PointerEvent): void {
     bounds,
   );
   const system = state.config.system_config;
-  system.dialog_box_width_pct = Math.round(size.width / availableWidth * 100);
-  system.dialog_box_height_pct = Math.round(size.height / availableHeight * 100);
+  if (session.edges.has("left") || session.edges.has("right")) {
+    system.dialog_box_width_pct = Math.round(size.width / availableWidth * 100);
+  }
+  if (session.edges.has("top") || session.edges.has("bottom")) {
+    system.dialog_box_height_pct = Math.round(size.height / availableHeight * 100);
+  }
   applyDialogLayout();
   event.preventDefault();
 }
@@ -1169,22 +1167,24 @@ async function renderSprite(emotion = "neutral", assetId?: string | number | nul
   callControl.disabled = !hasVideoCall;
   updateCallControl(callControl, !hasVideoCall || !characterVideoEnabled);
   if (!hasVideoCall) callControl.title = "未设置通话视频";
-  if (state.config.system_config.sprite_realtime_enabled && !hasVideoCall) {
-    try {
-      const generated = await api.backendCall<{ path: string; scale?: number }>("generate_realtime_sprite", {
-        character_name: state.active_character_name,
-        emotion,
-        scene: "normal",
-      }, 10 * 60_000);
-      if (token !== spriteLoadToken) return;
-      if (generated.path) {
-        await renderSingleSprite(generated.path, Number(generated.scale || 1), token);
-        return;
-      }
-    } catch (error) {
-      console.error("Realtime sprite generation failed; using static sprite", error);
-    }
-  }
+  await renderLocalSprite(emotion, token, assetId);
+  if (token !== spriteLoadToken || !state.config.system_config.sprite_realtime_enabled
+      || (hasVideoCall && characterVideoEnabled)) return;
+  const id = crypto.randomUUID();
+  spriteRequest = { id, token };
+  void api.backendCall<{ path: string; scale?: number }>("generate_realtime_sprite", {
+    character_name: state.active_character_name, emotion, scene: "normal", request_id: id,
+  }).then(result => {
+    if (result.path) return applyGeneratedSprite(id, result.path, result.scale);
+  }).catch(error => console.error("Realtime sprite generation failed", error));
+}
+
+async function applyGeneratedSprite(id: string, path: string, scale = 1): Promise<void> {
+  if (!path || spriteRequest?.id !== id || spriteRequest.token !== spriteLoadToken) return;
+  await renderSingleSprite(path, scale, spriteRequest.token);
+}
+
+async function renderLocalSprite(emotion: string, token: number, assetId?: string | number | null): Promise<void> {
   const resolved = await api.backendCall<{ name: string; scale: number; sprites: ResolvedSprite[] }>("resolve_assets", { character_name: state.active_character_name });
   if (token !== spriteLoadToken || !resolved.sprites.length) return;
   const sprite = selectDisplaySprite(resolved.sprites, characterVideoEnabled, emotion, assetId);
@@ -1293,11 +1293,15 @@ async function renderSpriteVideo(url: string, token: number, scale: number): Pro
 }
 
 async function renderSingleSprite(path: string, scale: number, token: number): Promise<void> {
+  const url = await localUrl(path);
+  if (token !== spriteLoadToken) return;
+  if (spriteTimer !== null) window.clearInterval(spriteTimer);
+  spriteTimer = null;
   spriteVideo.pause();
   spriteVideo.classList.add("is-hidden");
   spriteCanvas.classList.add("is-hidden");
   spriteImage.classList.remove("is-hidden");
-  spriteImage.src = await localUrl(path);
+  spriteImage.src = url;
   await spriteImage.decode().catch(() => undefined);
   if (token !== spriteLoadToken) return;
   updateSpriteMediaMode(spriteImage, spriteImage.naturalWidth, spriteImage.naturalHeight);
@@ -1656,6 +1660,11 @@ function setChatBusy(busy: boolean): void {
 
 function handleBackendEvent(message: BackendEvent): void {
   const payload = message.payload as Record<string, unknown>;
+  if (message.event === "sprite_ready") {
+    void applyGeneratedSprite(String(payload.request_id), String(payload.path || ""), Number(payload.scale || 1))
+      .catch(error => console.error("Unable to display generated sprite", error));
+    return;
+  }
   if (message.event === "realtime_stopped") {
     realtimeTranscriptBuffers.clear();
     if (realtimeVoice.active) void realtimeVoice.stop(false).catch(error => setBusy(String(error.message), true));

@@ -355,7 +355,7 @@ class ProviderProfileTests(unittest.TestCase):
         # 非空的普通配置仍然生效
         self.assertEqual(kwargs["voice"], "FunAudioLLM/x")
 
-    def test_t2i_profile_only_injected_into_openai_gpt_image(self) -> None:
+    def test_t2i_profile_applies_to_both_openai_protocols(self) -> None:
         manager = self._boot_manager(
             {
                 "t2i_profile": "siliconflow",
@@ -372,9 +372,10 @@ class ProviderProfileTests(unittest.TestCase):
         self.assertNotIn("api_url", other)
         self.assertNotIn("api_key", other)
 
-        injected = manager.merged_t2i_factory_kwargs("openai-gpt-image", {})
-        self.assertEqual(injected["api_url"], "https://api.siliconflow.cn/v1")
-        self.assertEqual(injected["api_key"], "sk-siliconflow")
+        for provider in ("openai-gpt-image", "openai-responses-image"):
+            injected = manager.merged_t2i_factory_kwargs(provider, {})
+            self.assertEqual(injected["api_url"], "https://api.siliconflow.cn/v1")
+            self.assertEqual(injected["api_key"], "sk-siliconflow")
 
 
 if __name__ == "__main__":

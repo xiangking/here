@@ -311,7 +311,10 @@ try {
   console.log("PASS: both voice modes, real Gateway handshake, PCM, muted transcripts, idle, history rollback/clear, protected IPC, desktop/compact screenshots");
 } catch (error) {
   console.error(appLogs);
-  if (page && !page.isClosed()) console.error(await page.locator("#busy-text").textContent());
+  if (page && !page.isClosed()) {
+    const status = await page.evaluate(() => document.querySelector("#busy-text")?.textContent).catch(() => null);
+    if (status) console.error(status);
+  }
   throw error;
 } finally {
   await application?.close();

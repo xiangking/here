@@ -4,7 +4,7 @@ import { $, field, selectField } from "./dom";
 const services = [
   ["agent_profile", "内置聊天"],
   ["tts_profile", "语音合成 · OpenAI TTS"],
-  ["t2i_profile", "生图 · GPT Image"],
+  ["t2i_profile", "生图 · Images / Responses"],
 ] as const;
 
 export function profileEditor(): string {

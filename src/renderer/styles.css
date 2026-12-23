@@ -392,8 +392,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   left: 50%;
   width: var(--dialog-width);
   min-height: 58px;
-  height: 100%;
-  max-height: none;
+  height: auto;
   padding: 15px 14px;
   transform: none;
   margin: 0;
@@ -600,7 +599,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.dialog-panel.is-busy .dialog-text { visibility: hidden; }
+.dialog-panel.is-busy .dialog-text { display: none; }
 .app-shell.call-layout > .dialog-component .dialog-panel.is-busy::before {
   content: "";
   position: absolute;

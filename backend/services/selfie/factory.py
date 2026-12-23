@@ -36,16 +36,13 @@ def build_selfie_runtime(
         return None, existing_manager
 
     provider = resolve_selfie_provider(config_manager)
-    kwargs = config_manager.merged_t2i_factory_kwargs(
-        provider,
-        selfie_t2i_base_kwargs(config_manager, provider),
-    )
-    adapter = T2IAdapterFactory.create_adapter(adapter_name=provider, **kwargs)
-    if existing_manager is None:
-        manager = T2IManager(adapter)
-    else:
-        existing_manager.set_t2i_adapter(adapter)
+    if existing_manager is not None and provider == config_manager.config.api_config.t2i_provider:
         manager = existing_manager
+    else:
+        kwargs = config_manager.merged_t2i_factory_kwargs(
+            provider, selfie_t2i_base_kwargs(config_manager, provider),
+        )
+        manager = T2IManager(T2IAdapterFactory.create_adapter(adapter_name=provider, **kwargs))
     service = SelfieService(
         t2i_manager=manager,
         provider_name=provider,

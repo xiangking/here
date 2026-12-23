@@ -3,7 +3,12 @@ from typing import Optional
 
 from infrastructure.paths import get_app_paths
 from services.t2i.protocols import T2IAdapter
-from services.t2i.t2i_adapter import ImageAPIAdapter, OpenAIGPTImageAdapter, XAIGrokImagineAdapter
+from services.t2i.responses_image import ResponsesImageAdapter
+from services.t2i.gemini_image import GeminiImageAdapter
+from services.t2i.t2i_adapter import (
+    FalImageAdapter, GrokImageAdapter, ImageAPIAdapter, OpenAIGPTImageAdapter,
+    OpenRouterImageAdapter, XAIGrokImagineAdapter,
+)
 
 class T2IAdapterFactory:
     """
@@ -11,8 +16,13 @@ class T2IAdapterFactory:
     """
     _adapters = {
         "image-api": ImageAPIAdapter,
+        "xai-image": GrokImageAdapter,
+        "gemini-image": GeminiImageAdapter,
+        "fal-image": FalImageAdapter,
+        "openrouter-image": OpenRouterImageAdapter,
         "xai-grok-imagine": XAIGrokImagineAdapter,
         "openai-gpt-image": OpenAIGPTImageAdapter,
+        "openai-responses-image": ResponsesImageAdapter,
     }
 
     @staticmethod

@@ -40,6 +40,7 @@
   },
   "build": {
     "appId": "com.here.companion",
+    "beforePack": "scripts/build-mac-icon.cjs",
     "productName": "here",
     "asar": true,
     "files": [
@@ -78,7 +79,7 @@
     },
     "mac": {
       "category": "public.app-category.entertainment",
-      "icon": "src/renderer/public/assets/icon.png",
+      "icon": "dist/mac/icon.icns",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "here 需要访问麦克风来提供语音输入。",
         "NSScreenCaptureUsageDescription": "here 需要访问屏幕来提供同桌模式。"

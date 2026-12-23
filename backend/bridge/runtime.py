@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from bridge import hooks
+from bridge.media import ImageJobs
 from bridge.deps import (
     AgentMemoryStore,
     ConfigManager,
@@ -52,6 +53,7 @@ def init_backend(self) -> None:
     self.history_lock = threading.RLock()
     self.chat_lock = threading.RLock()
     self.chat_generation = 0
+    self.image_jobs = ImageJobs()
     self.screen_context_last_prompt_at = 0.0
     self.asr_adapter: Any | None = None
     self.chat_platform_bridge: Any | None = None
@@ -241,4 +243,5 @@ def _build_t2i(self) -> T2IManager | None:
 
 
 def shutdown(self) -> None:
+    self.image_jobs.shutdown()
     self._shutdown_runtime()

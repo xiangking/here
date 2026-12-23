@@ -72,6 +72,7 @@ export class PythonSidecar extends EventEmitter {
       env: {
         ...process.env,
         PYTHONUNBUFFERED: "1",
+        PYTHONDONTWRITEBYTECODE: "1",
         PYTHONIOENCODING: "utf-8",
         HERE_CREDENTIAL_PIPE: "1",
         HERE_PROJECT_ROOT: root,
