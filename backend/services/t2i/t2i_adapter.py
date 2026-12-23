@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import requests
 
 from services.t2i.protocols import T2IAdapter
+from services.config.provider_keys import env_key_for_url
 
 
 DEFAULT_FAL_BASE_URL = "https://fal.run"
@@ -683,7 +684,8 @@ class OpenAIGPTImageAdapter(ImageAPIAdapter):
             api_format="openai",
             **kwargs,
         )
-        self.api_key = str(api_key or os.environ.get("OPENAI_API_KEY", "") or "").strip()
+        # 按最终生效的 api_url 决定可读的环境变量，不再跨供应商回退。
+        self.api_key = str(api_key or env_key_for_url(self.api_url) or "").strip()
         self.size = str(size or "auto").strip()
         self.quality = str(quality or "auto").strip()
         self.background = str(background or "auto").strip()

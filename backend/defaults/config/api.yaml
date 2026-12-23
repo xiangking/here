@@ -1,15 +1,29 @@
+# ============================================================
+# Provider Profiles — 定义一次，Agent / TTS / T2I 共享
+# ============================================================
+# 每个 profile 定义一组 base_url + api_key，
+# 各服务通过 agent_profile / tts_profile / t2i_profile 引用。
+# api_key 留空时自动从 api_key_env 指定的环境变量读取，
+# 若 api_key_env 也为空，则按 "{PROFILE_NAME}_API_KEY" 猜测环境变量。
+provider_profiles:
+  siliconflow:
+    base_url: https://api.siliconflow.cn/v1
+    api_key: ''
+    api_key_env: SILICONFLOW_API_KEY
+
+# 各服务绑定的 profile 名：默认留空，保持既有开箱即用行为
+# （agent_backend: auto / tts_provider: edge-tts / t2i_provider: image-api）。
+# 想用 siliconflow 等第三方档案时，在此处填入档案名即可，示例见上方 provider_profiles。
+agent_profile: ''
+tts_profile: ''
+t2i_profile: ''
+
+# ---- Agent 后端 ----
 agent_backend: auto
 internal_agent_provider: openai
 internal_agent_model: gpt-4o-mini
 internal_agent_base_url: https://api.openai.com/v1
 internal_agent_api_key: ''
-tts_provider: edge-tts
-tts_speed: 1.0
-tts_split_enabled: false
-tts_max_sentence_length: 15
-t2i_provider: image-api
-t2i_api_url: http://127.0.0.1:7860/v1/images/generations
-selfie_provider: ''
 hermes_streaming: true
 hermes_max_iterations: 90
 hermes_enabled_toolsets:
@@ -24,16 +38,43 @@ hermes_disabled_toolsets:
 hermes_reasoning_config: {}
 hermes_max_tokens: null
 hermes_use_internal_memory: true
+
+# ---- TTS 语音合成 ----
+tts_provider: edge-tts
+tts_speed: 1.0
+tts_split_enabled: false
+tts_max_sentence_length: 15
 tts_extra_configs:
+  # 示例：把 tts_provider 切到 openai-tts、tts_profile 指向 siliconflow 时可用下面的配置。
+  # base_url / api_key 由 profile 自动注入，无需在此重复。默认保持 edge-tts，开箱即用。
+  # openai-tts:
+  #   model: FunAudioLLM/CosyVoice2-0.5B
+  #   voice: FunAudioLLM/CosyVoice2-0.5B:alex
+  #   response_format: mp3
+  #   timeout: 60
   edge-tts:
     voice: zh-CN-XiaoxiaoNeural
     rate: +0%
     volume: +0%
     pitch: +0Hz
+
+# ---- ASR 语音识别 ----
 asr_extra_configs:
   vosk:
     model_path: ''
     sample_rate: 16000
     chunk_size: 8192
-t2i_extra_configs: {}
+
+# ---- T2I 文生图 ----
+t2i_provider: image-api
+t2i_api_url: http://127.0.0.1:7860/v1/images/generations
+selfie_provider: ''
+t2i_extra_configs:
+  # 示例：把 t2i_provider 切到 openai-gpt-image、t2i_profile 指向 siliconflow 时取消注释。
+  # api_url / api_key 由 profile 自动注入，无需在此重复。默认保持 image-api。
+  # openai-gpt-image:
+  #   default_model: Kwai-Kolors/Kolors
+  #   size: 1024x1024
+  #   timeout_s: 120
+
 selfie_extra_configs: {}

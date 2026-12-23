@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 from openai import OpenAI
 
+from services.config.provider_keys import env_key_for_url, vendor_key_name
+
 from internal_agent.memory import build_identity_prompt
 from internal_agent.memory_tool import run as run_memory_tool
 from internal_agent.memory_tool import schema as memory_tool_schema
@@ -56,7 +58,7 @@ class InternalAgent:
         **_: Any,
     ) -> None:
         del quiet_mode, skip_context_files
-        self.base_url = base_url or None
+        self.base_url = base_url or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
         self.provider = (provider or "").strip().lower()
         self.model = model or DEFAULT_MODEL
         self.max_iterations = int(max_iterations or 1)
@@ -153,14 +155,12 @@ class InternalAgent:
             return self._request(messages, tools=None, stream_callback=stream_callback)
 
     def _api_key_from_env(self) -> str:
-        candidates: list[str] = []
+        vendor = vendor_key_name(self.base_url)
+        if vendor:
+            return env_key_for_url(self.base_url) or "unused"
         if self.provider:
-            candidates.append(f"{self.provider.upper().replace('-', '_')}_API_KEY")
-        candidates.extend(["OPENAI_API_KEY", "API_KEY"])
-        for name in candidates:
-            value = os.environ.get(name)
-            if value:
-                return value
+            variable = self.provider.upper().replace("-", "_") + "_API_KEY"
+            return env_key_for_url(self.base_url, variable) or "unused"
         return "unused"
 
     def _build_messages(

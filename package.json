@@ -54,6 +54,8 @@
         "to": "backend",
         "filter": [
           "**/*",
+          "!**/.env",
+          "!**/.env.*",
           "!.venv/**/*",
           "!.local/**/*",
           "!.runtime-build/**/*",

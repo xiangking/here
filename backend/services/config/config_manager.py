@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from services.config.credentials import transform
 from services.config.schema import AppConfig, Character, ApiConfig, SystemConfig, Background
 import traceback
+from services.config.provider_keys import env_key_for_url
 
 SYSTEM_CHARACTER_NAME = "here_system"
 
@@ -333,12 +334,54 @@ class ConfigManager:
 
     def get_internal_agent_config(self) -> Dict[str, Any]:
         api = self.config.api_config
+        explicit_url = str(getattr(api, "internal_agent_base_url", "") or "").strip()
+        explicit_key = str(getattr(api, "internal_agent_api_key", "") or "").strip()
+        provider = str(getattr(api, "internal_agent_provider", "") or "").strip()
+        model = str(getattr(api, "internal_agent_model", "") or "").strip()
+
+        profile = self._profile_pair(api.agent_profile, "base_url")
+        if profile:
+            explicit_url = profile["base_url"]
+            explicit_key = profile["api_key"]
+
         return {
-            "provider": str(getattr(api, "internal_agent_provider", "") or "").strip(),
-            "model": str(getattr(api, "internal_agent_model", "") or "").strip(),
-            "base_url": str(getattr(api, "internal_agent_base_url", "") or "").strip(),
-            "api_key": str(getattr(api, "internal_agent_api_key", "") or "").strip(),
+            "provider": provider,
+            "model": model,
+            "base_url": explicit_url,
+            "api_key": explicit_key,
         }
+
+    def resolve_provider_profile(self, profile_name: str) -> Dict[str, str]:
+        """解析供应商档案，返回 {base_url, api_key}；无效名称返回空 dict。"""
+        name = str(profile_name or "").strip()
+        if not name:
+            return {}
+        if self._config is None:
+            return {}
+        profiles = getattr(self.config.api_config, "provider_profiles", None) or {}
+        profile = profiles.get(name)
+        if profile is None:
+            return {}
+
+        base_url = str(getattr(profile, "base_url", "") or "").strip()
+        api_key = str(getattr(profile, "api_key", "") or "").strip()
+
+        if not api_key:
+            env_name = str(profile.api_key_env or "").strip()
+            if env_name:
+                api_key = env_key_for_url(base_url, env_name)
+            if not api_key:
+                guessed = name.upper().replace("-", "_").replace(" ", "_") + "_API_KEY"
+                api_key = env_key_for_url(base_url, guessed)
+        return {"base_url": base_url, "api_key": api_key}
+
+    def _profile_pair(self, name: str, url_field: str) -> Dict[str, str]:
+        # The UI may have saved the adapter's default URL alongside an empty key.
+        # Never combine a single profile field with those per-service settings.
+        profile = self.resolve_provider_profile(name)
+        if not profile.get("base_url") or not profile.get("api_key"):
+            return {}
+        return {url_field: profile["base_url"], "api_key": profile["api_key"]}
 
     def get_adapter_extra_config(self, kind: str, provider_key: str) -> Dict[str, Any]:
         """读取某类适配器在指定 provider/slug 下的扩展配置（扁平 dict）。"""
@@ -365,8 +408,11 @@ class ConfigManager:
         out = dict(base_kwargs)
         if cls is None:
             return out
+
         extra = self.get_adapter_extra_config("tts", slug)
         out.update(filter_kwargs_for_ctor(cls, extra))
+        if slug == "openai-tts":
+            out.update(self._profile_pair(self.config.api_config.tts_profile, "base_url"))
         return out
 
     def merged_t2i_factory_kwargs(self, adapter_name: str, base_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -378,6 +424,9 @@ class ConfigManager:
         out = dict(base_kwargs)
         if cls is None:
             return out
+
         extra = self.get_adapter_extra_config("t2i", name)
         out.update(filter_kwargs_for_ctor(cls, extra))
+        if name == "openai-gpt-image":
+            out.update(self._profile_pair(self.config.api_config.t2i_profile, "api_url"))
         return out

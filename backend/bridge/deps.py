@@ -59,6 +59,7 @@ from core.proactive import ContactPlanEngine, ProactiveContactScheduler
 from core.sprite.character_profile import default_character_profile, normalize_character_profile
 from core.sprite.emotion_resolver import resolve_sprite_index
 from core.sprite.text_processor import TextProcessor, name_map
+from infrastructure.dotenv import load_dotenv_files
 from infrastructure.paths import (
     default_character_assets_dir,
     default_character_memory_dir,
