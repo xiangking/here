@@ -4,7 +4,7 @@ This document covers the `api.yaml` configuration system, the Provider Profile m
 
 ## Configuration Files
 
-All runtime configuration lives in the app home directory (see [architecture.md](architecture.md) for location details):
+All runtime configuration lives in the app home directory (see `AppPaths` in `backend/infrastructure/paths.py` for location details):
 
 | File | Purpose |
 |---|---|
@@ -15,11 +15,21 @@ All runtime configuration lives in the app home directory (see [architecture.md]
 | `config/messaging.yaml` | External messaging channel settings |
 | `config/storage_paths.yaml` | Custom character memory/asset directories |
 
-Defaults are seeded from `defaults/config/` on first run.
+Defaults are seeded from `backend/defaults/config/` on first run.
 
 ## Environment Variables
 
-The application automatically loads `.env` and `.env.local` from the project root at startup (before any config is read). This is handled by `_load_dotenv_files()` in `app/desktop/bootstrap.py`.
+The Python backend loads `.env` and `.env.local` at startup, before defaults are seeded and before any config is read. This is handled by `load_dotenv_files()` in `backend/infrastructure/dotenv.py`, called from `init_backend()` in `backend/bridge/runtime.py` (right after the user site-packages path is installed, which is where the retired Qt entry point used to do it).
+
+Resolution priority, highest first:
+
+1. variables already set in the real process environment (never overwritten)
+2. `<project root>/.env.local` — `backend/.env.local` in development
+3. `<project root>/.env`
+4. `<outer root>/.env.local` — `./.env.local` at the repository root
+5. `<outer root>/.env` — `./.env` at the repository root, next to `.env.example`
+
+So `.env.local` always wins over `.env` inside one directory, and the directory closest to the running backend wins over the repository root. Values may be quoted, `#` comments and a UTF-8 BOM are handled, and `export KEY=value` is accepted.
 
 API keys can be provided through environment variables instead of writing them into YAML files. The resolution order depends on the service (see sections below).
 
