@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Headless JSON-RPC bridge for the Electron desktop shell.
 
-The copied here domain layer remains the source of truth. This module replaces
-Qt queues/signals with newline-delimited JSON events over stdin/stdout.
-
 ``HereBackend`` method bodies live under ``bridge/``. This file keeps the
 startup sequence, protocol I/O, dispatch table, and the names tests patch.
 """
@@ -13,7 +10,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
-import re
 import sys
 import threading
 import traceback
@@ -104,31 +100,8 @@ def adapter_schemas() -> dict[str, Any]:
     }
 
 
-_THEME_FORBIDDEN_DECLARATION = re.compile(
-    r"(?i)^\s*(width|height|min-width|max-width|min-height|max-height|"
-    r"min-size|max-size|position|left|right|top|bottom|font-size)\s*:"
-)
-
-
-def _sanitize_theme_qss(fragment: Any) -> str:
-    """Keep only harmless declaration fragments from the legacy QSS theme."""
-    if not isinstance(fragment, str):
-        return ""
-    kept: list[str] = []
-    for raw in fragment.split(";"):
-        item = raw.strip()
-        if item and not _THEME_FORBIDDEN_DECLARATION.match(item):
-            kept.append(item)
-    return "; ".join(kept) + (";" if kept else "")
-
-
 def chat_ui_theme_snapshot(system_chat_ui_theme_path: str = "") -> dict[str, Any]:
-    """Read the legacy chat_ui_theme.json layout subset for the Electron shell.
-
-    QSS itself is deliberately not applied to the DOM. Returning sanitized
-    fragments keeps the state useful for future component-level mapping while
-    preventing layout-changing declarations from crossing the RPC boundary.
-    """
+    """Load the Electron dialog layout, restricted to numeric options."""
     raw_path = str(system_chat_ui_theme_path or "").strip()
     path = Path(raw_path).expanduser() if raw_path else get_app_paths().config_dir / "chat_ui_theme.json"
     if not path.is_absolute():
@@ -140,7 +113,6 @@ def chat_ui_theme_snapshot(system_chat_ui_theme_path: str = "") -> dict[str, Any
         "dialog_width_pct": 80,
         "dialog_padding": 40,
         "options_gap": 10,
-        "extras": {},
     }
     if not path.is_file():
         return defaults
@@ -158,25 +130,6 @@ def chat_ui_theme_snapshot(system_chat_ui_theme_path: str = "") -> dict[str, Any
             return fallback
         return max(low, min(high, value))
 
-    extras: dict[str, str] = {}
-    for key in (
-        "numeric_label",
-        "dialog_label",
-        "input_bar",
-        "busy_bar_label",
-        "option_row",
-        "options_container",
-        "send_button",
-        "microphone_button",
-    ):
-        block = raw.get(key)
-        if not isinstance(block, dict):
-            continue
-        for fragment_key in ("extra_qss", "hover_extra_qss"):
-            fragment = _sanitize_theme_qss(block.get(fragment_key))
-            if fragment:
-                extras[f"{key}.{fragment_key}"] = fragment
-
     return {
         **defaults,
         "loaded": True,
@@ -184,7 +137,6 @@ def chat_ui_theme_snapshot(system_chat_ui_theme_path: str = "") -> dict[str, Any
         "dialog_width_pct": bounded_int("dialog_width_pct", 80, 30, 100),
         "dialog_padding": bounded_int("dialog_padding", 40, 0, 120),
         "options_gap": bounded_int("options_gap", 10, 0, 60),
-        "extras": extras,
     }
 
 
@@ -226,51 +178,11 @@ def rpc_methods(backend: HereBackend) -> dict[str, Any]:
         "prepare_asr": backend.prepare_asr,
         "save_messaging": backend.save_messaging,
         "save_storage": backend.save_storage,
-        "import_legacy": backend.import_legacy,
         "resolve_assets": backend.resolve_assets,
     }
 
 
-RPC_METHOD_NAMES = frozenset((
-    "ping",
-    "get_state",
-    "save_config",
-    "set_active_character",
-    "chat",
-    "realtime_context",
-    "realtime_memory",
-    "realtime_exchange",
-    "observe_screen",
-    "stop_chat",
-    "clear_history",
-    "revert_history",
-    "update_memory",
-    "create_character",
-    "upload_character_sprites",
-    "import_character_state_assets",
-    "delete_character_sprite",
-    "delete_character",
-    "generate_image",
-    "generate_realtime_sprite",
-    "start_asr",
-    "stop_asr",
-    "pause_asr",
-    "resume_asr",
-    "codex_pet_candidates",
-    "import_codex_pet",
-    "wechat_login_start",
-    "wechat_login_poll",
-    "wechat_status",
-    "telegram_discover",
-    "list_models",
-    "dependency_status",
-    "install_dependencies",
-    "prepare_asr",
-    "save_messaging",
-    "save_storage",
-    "import_legacy",
-    "resolve_assets",
-))
+RPC_METHOD_NAMES = frozenset(rpc_methods(HereBackend))
 
 
 def dispatch(backend: HereBackend, method: str, params: dict[str, Any]) -> Any:
@@ -282,6 +194,9 @@ def dispatch(backend: HereBackend, method: str, params: dict[str, Any]) -> Any:
 
 def main() -> int:
     try:
+        if os.environ.pop("HERE_CREDENTIAL_PIPE", "") == "1":
+            from services.config.credentials import initialize
+            initialize(sys.stdin.readline().strip())
         backend = HereBackend()
     except Exception as exc:
         traceback.print_exc()

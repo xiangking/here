@@ -9,6 +9,7 @@ export interface MemoryDocument {
 
 export interface RealtimeContext {
   character_name: string;
+  character_id: string;
   assistant: string;
   documents: MemoryDocument[];
   recent_conversation: string;

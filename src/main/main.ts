@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
-import type { Attachment, LegacyImportReport } from "../shared/types";
+import type { Attachment } from "../shared/types";
 import type { BackendEvent, BackendState, DesktopState } from "../shared/backend-types";
 import {
   CHARACTER_ANIMATION_EXTENSIONS,
@@ -171,21 +171,20 @@ function createWindow(): BrowserWindow {
   });
   window.setMenuBarVisibility(false);
   if (process.platform === "darwin") window.setWindowButtonVisibility(false);
-  const isAppUrl = (url: string) => isApplicationUrl(url, process.env.VITE_DEV_SERVER_URL, rendererEntry());
   // The renderer is the only document allowed to drive this window or the IPC
   // surface. Never follow in-window navigation away from the bundled app, and
   // route external links to the system browser instead of the app frame.
-  const blockNavigation = (event: Electron.Event, url: string) => {
-    if (isAppUrl(url)) return;
+  window.webContents.on("will-frame-navigate", event => {
+    if (event.isMainFrame && isAppUrl(event.url)) return;
     event.preventDefault();
-    if (/^https?:/i.test(url)) void shell.openExternal(url).catch(() => undefined);
-  };
-  window.webContents.on("will-navigate", blockNavigation);
-  window.webContents.on("will-redirect", blockNavigation);
+    if (event.isMainFrame && /^https?:/i.test(event.url)) void shell.openExternal(event.url).catch(() => undefined);
+  });
+  window.webContents.on("will-redirect", event => {
+    if (!event.isMainFrame || !isAppUrl(event.url)) event.preventDefault();
+  });
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAppUrl(url)) return { action: "allow" };
-    if (/^https?:/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+    if (!isAppUrl(url) && /^https?:/i.test(url)) void shell.openExternal(url).catch(() => undefined);
     return { action: "deny" };
   });
   window.on("close", (event) => {
@@ -251,6 +250,10 @@ function refreshTrayMenu(): void {
 }
 
 function publish(event: BackendEvent): void {
+  if (event.event === "character" && backendState) {
+    const name = (event.payload as { name?: string }).name;
+    if (name) backendState.active_character_name = name;
+  }
   if (event.event === "ready") {
     backendState = event.payload as BackendState;
     scheduleScreenContext();
@@ -265,7 +268,8 @@ function publish(event: BackendEvent): void {
       }).show();
     }
   }
-  mainWindow?.webContents.send("backend:event", event);
+  const contents = mainWindow?.webContents;
+  if (contents && isAppUrl(contents.getURL())) contents.send("backend:event", event);
 }
 
 async function chooseImages(): Promise<Attachment[]> {
@@ -408,12 +412,12 @@ async function runScreenContextCapture(intervalMs: number): Promise<void> {
       character_name: backendState?.active_character_name,
       attachments,
     }, 10 * 60_000);
-    mainWindow?.webContents.send("backend:event", {
+    publish({
       event: "screen_context",
       payload: { state: "observed", captured_at: new Date().toISOString() },
     });
   } catch (error) {
-    mainWindow?.webContents.send("backend:event", {
+    publish({
       event: "screen_context",
       payload: { state: "error", message: error instanceof Error ? error.message : String(error) },
     });
@@ -452,14 +456,18 @@ async function saveAsset(sourcePath: string): Promise<string> {
   return choice.filePath;
 }
 
+function isAppUrl(url: string): boolean {
+  return isApplicationUrl(url, process.env.VITE_DEV_SERVER_URL, rendererEntry());
+}
+
 function isTrustedIpcSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   const mainFrame = mainWindow?.webContents.mainFrame;
-  if (!frame || !mainFrame) return false;
+  if (!frame || !mainFrame || event.sender !== mainWindow?.webContents) return false;
   // Only the window's main frame may use the desktop bridge; preload scripts
   // in any other frame or window stay isolated from these handlers.
   if (frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId) return false;
-  return isApplicationUrl(frame.url, process.env.VITE_DEV_SERVER_URL, rendererEntry());
+  return isAppUrl(frame.url);
 }
 
 function assertTrustedIpcSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): void {
@@ -476,25 +484,48 @@ function handleIpc(
   });
 }
 
+const stateMethods = new Set([
+  "get_state", "save_config", "set_active_character", "create_character", "delete_character",
+  "upload_character_sprites", "import_character_state_assets", "delete_character_sprite",
+]);
+
+async function desktopRequest(method: string, params: Record<string, unknown>, timeout: number) {
+  const result = await sidecar.request<unknown>(method, params, timeout);
+  if (method === "import_codex_pet") {
+    const response = result as { state: BackendState };
+    backendState = response.state;
+    return { ...response, state: desktopState(response.state) };
+  }
+  if (!stateMethods.has(method)) return result;
+  backendState = result as BackendState;
+  return desktopState(backendState);
+}
+
 function registerIpc(): void {
-  handleIpc("realtime:start", async () => {
-    const state = await sidecar.request<BackendState>("get_state");
-    if (state.config.system_config.voice_mode !== "realtime") throw new Error("请先切换到实时语音模式。");
+  const clearConversationHistory = () => realtimeGateway.changeConversationHistory(async () => ({
+    result: await sidecar.request("clear_history"),
+  }));
+
+  handleIpc("realtime:microphone", async () => {
     if (process.platform === "darwin" && !await systemPreferences.askForMediaAccess("microphone")) {
       await offerMicrophonePermission();
       throw new Error("麦克风权限未开启。请在系统设置中允许 here。");
     }
+  });
+  handleIpc("realtime:start", () => realtimeGateway.start(async () => {
+    const state = await sidecar.request<BackendState>("get_state");
+    if (state.config.system_config.voice_mode !== "realtime") throw new Error("请先切换到实时语音模式。");
     await sidecar.request("stop_asr");
     await sidecar.request("stop_chat");
-    return realtimeGateway.start(state);
-  });
+    return state;
+  }));
   handleIpc("realtime:stop", () => realtimeGateway.stop());
   handleIpc("state:get", async () => desktopState(await sidecar.request<BackendState>("get_state")));
   handleIpc("backend:call", async (_event, method: string, params = {}, timeoutMs = 30_000) => {
     const allowed = new Set([
       "get_state", "save_config", "set_active_character", "chat", "stop_chat", "clear_history",
       "update_memory", "generate_image", "generate_realtime_sprite", "start_asr", "stop_asr", "save_messaging", "save_storage",
-      "pause_asr", "resume_asr", "resolve_assets", "import_legacy", "upload_character_sprites",
+      "pause_asr", "resume_asr", "resolve_assets", "upload_character_sprites",
       "codex_pet_candidates", "import_codex_pet", "wechat_login_start", "wechat_login_poll",
       "wechat_status", "telegram_discover", "list_models", "dependency_status", "install_dependencies",
       "prepare_asr", "revert_history", "import_character_state_assets", "delete_character_sprite",
@@ -502,8 +533,9 @@ function registerIpc(): void {
       "create_character",
     ]);
     if (!allowed.has(method)) throw new Error(`Backend method not allowed: ${method}`);
-    if (method === "clear_history" || method === "revert_history") await realtimeGateway.resetConversationHistory();
-    if (["save_config", "set_active_character", "clear_history", "revert_history", "update_memory", "save_storage", "delete_character"].includes(method)) {
+    if (method === "clear_history") return clearConversationHistory();
+    if (["save_config", "set_active_character", "update_memory", "save_storage", "delete_character",
+      "create_character", "import_codex_pet"].includes(method)) {
       await realtimeGateway.stop();
     }
     if (method === "start_asr") await realtimeGateway.stop();
@@ -513,6 +545,14 @@ function registerIpc(): void {
     // Only the host process may assert that macOS permission was granted.
     // Do not trust a similarly named value from the renderer.
     delete requestParams.__here_macos_microphone_authorized;
+    if (method === "revert_history") {
+      return realtimeGateway.changeConversationHistory(async () => {
+        const { realtime_characters, ...result } = await sidecar.request<
+          { realtime_characters: string[] } & Record<string, unknown>
+        >(method, requestParams);
+        return { result, characters: realtime_characters };
+      });
+    }
     if (method === "start_asr" && process.platform === "darwin") {
       const granted = await systemPreferences.askForMediaAccess("microphone");
       if (!granted) {
@@ -525,7 +565,7 @@ function registerIpc(): void {
       requestParams.__here_macos_microphone_authorized = true;
     }
     try {
-      return await sidecar.request(method, requestParams, Math.min(Number(timeoutMs) || 30_000, 10 * 60_000));
+      return await desktopRequest(method, requestParams, Math.min(Number(timeoutMs) || 30_000, 10 * 60_000));
     } catch (error) {
       if (method === "start_asr" && isMicrophonePermissionError(error)) {
         await offerMicrophonePermission();
@@ -568,23 +608,10 @@ function registerIpc(): void {
   handleIpc("files:choose", (_event, kind: string) => chooseFiles(kind));
   handleIpc("path:open", async (_event, path: string) => shell.openPath(path));
   handleIpc("asset:save", (_event, sourcePath: string) => saveAsset(sourcePath));
-  handleIpc("history:clear", async () => {
-    await realtimeGateway.resetConversationHistory();
-    return sidecar.request("clear_history");
-  });
+  handleIpc("history:clear", clearConversationHistory);
   handleIpc("history:copy", async () => {
     const state = await sidecar.request<BackendState>("get_state");
     clipboard.writeText(state.history.map((item) => `${item.character_name}: ${item.text}`).join("\n"));
-  });
-  handleIpc("legacy:import", async (): Promise<LegacyImportReport | null> => {
-    if (!mainWindow) return null;
-    const choice = await dialog.showOpenDialog(mainWindow, {
-      title: "选择旧版 here 仓库或 .local/here 数据目录",
-      properties: ["openDirectory"],
-      message: "导入只会读取旧目录，并复制到 Electron 用户数据目录。",
-    });
-    if (choice.canceled || !choice.filePaths[0]) return null;
-    return await sidecar.request("import_legacy", { source_path: choice.filePaths[0] }, 120_000);
   });
   handleIpc("codex-pet:import", async () => {
     if (!mainWindow) return null;
@@ -594,7 +621,8 @@ function registerIpc(): void {
       message: "目录中需要包含 pet.json 和 spritesheet 图片。",
     });
     if (choice.canceled || !choice.filePaths[0]) return null;
-    return await sidecar.request("import_codex_pet", { path: choice.filePaths[0] }, 120_000);
+    await realtimeGateway.stop();
+    return await desktopRequest("import_codex_pet", { path: choice.filePaths[0] }, 120_000);
   });
   handleIpc("local-file:url", async (_event, path: string) => {
     if (!isLocalAssetExtension(extname(path)) || !(await stat(path)).isFile()) {
@@ -637,7 +665,9 @@ app.whenReady().then(async () => {
   // Packaged file:// renderers have an opaque Origin rejected by the Gateway.
   const { session } = await import("electron");
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://127.0.0.1:*/*"] }, (details, callback) => {
-    const token = details.webContentsId === mainWindow?.webContents.id ? realtimeGateway.authorizeRequest(details.url) : undefined;
+    const contents = mainWindow?.webContents;
+    const token = contents && details.webContentsId === contents.id && isAppUrl(contents.getURL())
+      ? realtimeGateway.authorizeRequest(details.url) : undefined;
     const headers = { ...details.requestHeaders };
     if (token) {
       for (const key of Object.keys(headers)) if (key.toLowerCase() === "origin") delete headers[key];

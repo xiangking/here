@@ -1,4 +1,6 @@
 export interface BackendCharacter {
+  character_id?: string;
+  memory_directory?: string;
   name: string;
   color: string;
   sprite_prefix: string;
@@ -38,7 +40,6 @@ export interface BackendApiConfig {
   hermes_reasoning_config: Record<string, unknown>;
   hermes_max_tokens: number | null;
   hermes_use_internal_memory: boolean;
-  hermes_disable_native_memory: boolean;
   tts_extra_configs: Record<string, Record<string, unknown>>;
   asr_extra_configs: Record<string, Record<string, unknown>>;
   t2i_extra_configs: Record<string, Record<string, unknown>>;
@@ -165,5 +166,4 @@ export interface ChatUiThemeSnapshot {
   dialog_width_pct: number;
   dialog_padding: number;
   options_gap: number;
-  extras: Record<string, string>;
 }

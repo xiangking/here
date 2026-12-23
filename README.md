@@ -69,7 +69,7 @@ here can use the user's locally installed Hermes Agent for model reasoning, with
 | TTS and image APIs | Optional. API keys can be entered in the UI or provided through environment variables. |
 | External delivery | Optional. WeChat and other delivery channels need their own local configuration. |
 
-On Windows, keep the project in an ASCII-only path such as `D:\here` to avoid path issues in audio, Qt, or embedded Python components.
+On Windows, keep the project in an ASCII-only path such as `D:\here` to avoid path issues in audio or embedded Python components.
 
 On macOS source installs, ASR requires Homebrew PortAudio so `pyaudio` can build. Release bundles embed the PortAudio library used by Vosk.
 
@@ -148,7 +148,12 @@ Useful environment variables:
 | `HERE_MESSAGING_CONFIG` | Override external messaging config path. |
 | `HERE_WECHAT_STATE_DIR` | Override WeChat login state directory. |
 
-API keys can also be entered in the UI. UI-written config is local-only and should not be committed.
+API keys can also be entered in the UI. The desktop app encrypts API keys and messaging tokens when saving their
+configuration. Electron safeStorage wraps the local encryption key in
+python-data/credential-key.bin. Preserve this file with the app profile.
+Encrypted credentials require the original OS key store. On another device,
+enter the keys again. Existing plaintext API settings are encrypted the next
+time you save them in the desktop app.
 
 ### Voice Modes
 
@@ -158,22 +163,37 @@ Electron utility process, with streamed microphone audio, speech output,
 interruption, and text input in the same live conversation.
 
 Select **Settings > Voice Mode > Realtime voice**, enter a DashScope API key,
-choose the model and voice, and save. The microphone button starts or ends the
-realtime session. An empty service URL uses DashScope; a custom URL must be a
+choose the model and voice, and save. Typing starts a session without requesting
+microphone access. Use the microphone button to enable voice input and press it
+again to end the session. An empty service URL uses DashScope; a custom URL must be a
 compatible Realtime WebSocket endpoint. `DASHSCOPE_API_KEY` is used when the UI
 key is empty. Realtime voices are configured separately from classic TTS voices.
 
-Each model lists its documented default voice. Any custom or cloned voice ID can
-be entered directly, and an empty value keeps the model default. Omni models
+The voice dropdown shows model-compatible options. Omni includes a selection
+from the [DashScope voice list](https://help.aliyun.com/zh/model-studio/omni-voice-list).
+Select the default or enter a custom or cloned voice ID. Omni models
 receive their override through `QWEN_OMNI_REALTIME_VOICE`; the Audio family uses
 `QWEN_AUDIO_REALTIME_VOICE`.
+
+Each new character has a stable UUID. Renaming it preserves the same memory
+directory. Existing unambiguous directories keep their paths. If multiple
+old names mapped to the same directory, the app leaves that directory intact
+and gives each affected character an independent directory.
+
+Desktop history and realtime transcripts commit together in SQLite. The first
+load imports the previous desktop history and retains the original file as
+electron_history.json.imported outside the live history. Clearing history
+does not remove this backup.
 
 Both modes use here's character identity and memory. Accepted realtime
 conversation records are written while the call runs to the same character
 session database used by desktop chat, cross-session retrieval, and memory
 consolidation. Switching character or saving voice settings ends the old
-session. Gateway journals live under the application's per-character `realtime`
-directory; here remains the authority for character and memory data.
+session.
+Clearing history removes realtime records from session search and clears Gateway
+journals. Rolling back removes realtime records from the selected message onward
+and refreshes journals for the affected characters. Existing classic session
+archives and extracted long-term memories retain their separate lifecycle.
 
 The model picker includes Qwen Audio 3.0 Realtime Plus/Flash and the Qwen3.5 and
 Qwen3.8 Omni Realtime models; Qwen3.8 Omni needs a workspace-specific endpoint.

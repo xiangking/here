@@ -42,10 +42,11 @@ def init_backend(self) -> None:
     install_user_python_packages_path(self.paths)
     seed_defaults(self.paths, source_root=hooks.BACKEND_ROOT / "defaults")
     self.config = ConfigManager()
-    self.memory = AgentMemoryStore()
+    self.memory = AgentMemoryStore(key=self.config.memory_key)
     self.history_path = self.paths.state_dir / "electron_history.json"
     self.history_lock = threading.RLock()
     self.chat_lock = threading.RLock()
+    self.chat_generation = 0
     self.screen_context_last_prompt_at = 0.0
     self.asr_adapter: Any | None = None
     self.chat_platform_bridge: Any | None = None
@@ -98,7 +99,6 @@ def _initialize_runtime(self) -> None:
         contact_engine=self.contacts,
         agent_backend=self.agent,
         active_character_name=self.config.resolve_active_character_name,
-        emit_dialog=self._emit_dialog,
         enabled_getter=self._proactive_enabled,
         delivery_router=self.delivery_router,
         delivery_adapters=self.delivery,
@@ -160,6 +160,8 @@ def _receive_platform_text(self, text: str) -> None:
 
 
 def reload_runtime(self) -> None:
+    with self.history_lock:
+        self.chat_generation += 1
     had_asr_adapter = self.asr_adapter is not None
     self._shutdown_runtime()
     self.asr_adapter = None
@@ -167,7 +169,7 @@ def reload_runtime(self) -> None:
         hooks.event("asr_state", {"running": False, "paused": False})
     self.config.reload()
     # Recreate memory store after config reload to pick up new paths
-    self.memory = AgentMemoryStore()
+    self.memory = AgentMemoryStore(key=self.config.memory_key)
     self._initialize_runtime()
 
 

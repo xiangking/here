@@ -90,7 +90,7 @@ def create_character(self, payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("至少需要导入一个立绘图片或动画。")
     names = {str(character.name or "").strip() for character in self.config.config.characters}
     name = requested
-    if name in names:
+    if name.casefold() in {existing.casefold() for existing in names}:
         raise ValueError(f"角色名称已存在：{name}")
     previous_active = self.config.resolve_active_character_name()
     raw_profile = payload.get("character_profile")
@@ -125,10 +125,6 @@ def create_character(self, payload: dict[str, Any]) -> dict[str, Any]:
                 "frame_interval_ms": int(sprite_state.get("frame_interval_ms") or 120),
                 "paths": [path.as_posix() for path in sprite_state["paths"]],
             })
-        # Qt stores the first imported sprite as the visual reference and
-        # seeds the emotion prompt with the imported state mapping. Keep
-        # both values available to T2I and the agent immediately after
-        # creating a character.
         if character.sprites:
             first_sprite = hooks.model_json(character.sprites[0])
             character.visual_reference_image = str(first_sprite.get("path") or "")
@@ -426,7 +422,7 @@ def delete_character_sprite(self, payload: dict[str, Any]) -> dict[str, Any]:
         except (OSError, RuntimeError, ValueError):
             pass
     character.sprites.pop(index)
-    # Keep the legacy numbered emotion notes aligned with the sprite list.
+    # Keep numbered emotion notes aligned with the sprite list.
     tags = str(character.emotion_tags or "").splitlines()
     if tags and 0 <= index < len(tags):
         del tags[index]

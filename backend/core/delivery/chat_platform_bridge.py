@@ -200,10 +200,7 @@ def start_chat_platform_bridge(
 def stop_chat_platform_bridge(bridge: Any | None, *, wait: bool = False) -> None:
     stop = getattr(bridge, "stop", None)
     if callable(stop):
-        try:
-            stop(wait=wait)
-        except TypeError:
-            stop()
+        stop(wait=wait)
 
 
 def _first_config_value(config: dict[str, Any], *keys: str) -> str:

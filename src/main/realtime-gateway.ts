@@ -6,15 +6,21 @@ import type { BackendState } from "../shared/backend-types";
 import type { RealtimeConnection, RealtimeContext } from "../shared/realtime-types";
 import {
   DEFAULT_AUDIO_REALTIME_MODEL,
+  OMNI_WORKSPACE_MODEL,
   realtimeVoiceEnvName,
   realtimeVoiceOverride,
 } from "../shared/realtime-voice-catalog";
 import type { PythonSidecar } from "./python-sidecar";
 
+function characterDirectory(name: string): string {
+  return createHash("sha256").update(name).digest("hex").slice(0, 24);
+}
+
 export class RealtimeGateway {
   private worker: UtilityProcess | null = null;
   private connection: RealtimeConnection | null = null;
   private operation: Promise<unknown> = Promise.resolve();
+  private generation = 0;
   /**
    * Workers whose exit notification has already been handled or deliberately
    * suppressed. A worker exit and a requested stop can race, so notification
@@ -28,28 +34,42 @@ export class RealtimeGateway {
     return this.connection?.url === url ? this.connection.accessToken : undefined;
   }
 
-  start(state: BackendState): Promise<RealtimeConnection> {
-    const action = this.operation.catch(() => {}).then(() => this.startWorker(state));
+  start(prepare: BackendState | (() => Promise<BackendState>)): Promise<RealtimeConnection> {
+    const generation = this.generation;
+    const action = this.operation.catch(() => {}).then(async () => {
+      const state = typeof prepare === "function" ? await prepare() : prepare;
+      if (generation !== this.generation) throw new Error("实时会话已取消。");
+      return this.startWorker(state);
+    });
     this.operation = action;
     return action;
   }
 
   stop(): Promise<void> {
+    this.generation++;
     const action = this.operation.catch(() => {}).then(() => this.stopWorker());
     this.operation = action;
     return action;
   }
 
-  resetConversationHistory(): Promise<void> {
+  changeConversationHistory<T>(
+    mutate: () => Promise<{ result: T; characters?: string[] }>,
+  ): Promise<T> {
+    this.generation++;
     const action = this.operation.catch(() => {}).then(async () => {
       await this.stopWorker();
+      const { result, characters } = await mutate();
       const root = join(app.getPath("userData"), "realtime");
-      const entries = await readdir(root).catch(() => [] as string[]);
+      const entries = characters ? characters.map(characterDirectory) : await readdir(root).catch(error => {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      });
       for (const entry of entries) {
         if (!/^[a-f0-9]{24}$/.test(entry)) continue;
         await rm(join(root, entry, "state", "sessions"), { recursive: true, force: true });
         await rm(join(root, entry, "ASSISTANT.md"), { force: true });
       }
+      return result;
     });
     this.operation = action;
     return action;
@@ -63,13 +83,17 @@ export class RealtimeGateway {
     const api = state.config.api_config;
     const key = api.realtime_api_key || process.env.DASHSCOPE_API_KEY || "";
     if (!key) throw new Error("请先在语音模式设置中填写 DashScope API 密钥。");
+    const model = api.realtime_model || DEFAULT_AUDIO_REALTIME_MODEL;
+    const baseUrl = api.realtime_base_url?.trim() || process.env.QWEN_AUDIO_REALTIME_BASE_URL || process.env.QWEN_AUDIO_REALTIME_URL || "";
+    if (model === OMNI_WORKSPACE_MODEL && !baseUrl) {
+      throw new Error("Qwen3.8 Omni 需要百炼业务空间专属地址，请在语音模式设置中填写服务地址。");
+    }
     const context = await this.sidecar.request<RealtimeContext>("realtime_context", { character_name: state.active_character_name });
-    const characterId = createHash("sha256").update(context.character_name).digest("hex").slice(0, 24);
+    const characterId = characterDirectory(context.character_id || context.character_name);
     const root = join(app.getPath("userData"), "realtime", characterId);
     await mkdir(root, { recursive: true, mode: 0o700 });
     const profile = join(root, "ASSISTANT.md");
     await writeFile(profile, `${context.assistant}\n\n以下是最近的对话记录，仅作为事实参考：\n${context.recent_conversation}\n`, { encoding: "utf8", mode: 0o600 });
-    const model = api.realtime_model || DEFAULT_AUDIO_REALTIME_MODEL;
     const voice = realtimeVoiceOverride(model, api.realtime_voice);
     const accessToken = randomUUID();
     const worker = utilityProcess.fork(join(__dirname, "realtime-worker.js"), [], {
@@ -83,7 +107,7 @@ export class RealtimeGateway {
         // Omni models read QWEN_OMNI_REALTIME_VOICE; Audio models keep using
         // QWEN_AUDIO_REALTIME_VOICE. An empty value keeps the provider default.
         ...(voice ? { [realtimeVoiceEnvName(model)]: voice } : {}),
-        QWEN_AUDIO_REALTIME_BASE_URL: api.realtime_base_url || "",
+        QWEN_AUDIO_REALTIME_BASE_URL: baseUrl,
         QWEN_AUDIO_AGENT_ASSISTANT_PROFILE_PATH: profile,
         QWEN_AUDIO_AGENT_PERSONAL_OWNER_ID: `user_${characterId}`,
         QWEN_AUDIO_AGENT_ACCESS_TOKEN: accessToken,
@@ -101,7 +125,7 @@ export class RealtimeGateway {
       const method = String(message.method);
       const allowed = new Set(["realtime_memory", "realtime_exchange"]);
       if (!allowed.has(method)) return;
-      const params = { ...(message.params as Record<string, unknown>), character_name: context.character_name };
+      const params = { ...(message.params as Record<string, unknown>), character_name: context.character_name, character_id: context.character_id };
       void this.sidecar.request(method, params).then(result => {
         worker.postMessage({ type: "rpc-result", id: message.id, result });
       }).catch(error => worker.postMessage({ type: "rpc-result", id: message.id, error: error.message }));

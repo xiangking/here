@@ -20,19 +20,8 @@ class TextProcessor:
             return 'en'
         return 'ja'
 
-    # deprecated
-    def get_emotion_from_text(self, text): 
-        """从文本中提取情感状态，例如回复里开头的{emotion: NEUTRAL}"""
-        pattern = r'^\(emotion:\s*(NEUTRAL|HAPPY|ANGRY|SAD|SURPRISED|SLEEPY|RELAXED)\)'
-        match = re.search(pattern, text)
-        if match:
-            return match.group(1)  # 提取捕获组内容，如 "HAPPY"
-        else:
-            return 'NEUTRAL'
-
-    # deprecated
-    def html_to_plain_qt(self, html):
-        """Convert the small HTML subset used by chat without importing Qt."""
+    def html_to_plain_text(self, html):
+        """Convert the small HTML subset used by chat."""
         text = re.sub(r"<\s*br\s*/?>", "\n", str(html or ""), flags=re.IGNORECASE)
         text = re.sub(r"</\s*(?:p|div|li)\s*>", "\n", text, flags=re.IGNORECASE)
         return unescape(re.sub(r"<[^>]+>", "", text)).strip()
@@ -43,18 +32,6 @@ class TextProcessor:
         text = re.sub(r'（[^()]*）', '', text)  # 处理中文括号
         text = re.sub(r'\*.*?\*', '', text, flags=re.DOTALL)
         return text.strip()
-
-    # use replace_names instead of this
-    def replace_watashi(self, text):
-        '''把watashi 换为boku'''
-        replacements = {
-            r'私(?!り)': '僕',      # 汉字「私」但不匹配「私立」
-            r'わたし': 'ぼく',       # 平假名
-            r'ワタシ': 'ボク'        # 片假名
-        }
-        for pattern, repl in replacements.items():
-            text = re.sub(pattern, repl, text)
-        return text
 
     def replace_names(self, text):
         """替换文本中的角色名为对应的日语名"""
@@ -71,11 +48,3 @@ class TextProcessor:
         }
         response = requests.get(url, params=params)
         return response.json()['responseData']['translatedText']
-
-    def preprocess_for_tts(self, text):
-        """文本预处理流程：移除括号 -> 去除富文本 -> 翻译 -> 替换人称"""
-        text = self.remove_parentheses(text)
-        text = self.html_to_plain_qt(text)
-        language = self.decide_language(text)
-        text = self.libre_translate(text, source=language, target='ja')
-        return self.replace_watashi(text)

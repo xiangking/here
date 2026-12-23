@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from internal_agent.context import AgentContext, CharacterSoul
+from internal_agent.context import AgentContext
 
 DEFAULT_DISABLED_TOOLSETS = ("telegram", "discord", "slack", "matrix", "messaging")
 _HERMES_HOME_LOCK = threading.RLock()
@@ -92,7 +92,6 @@ class HermesBackendConfig:
     max_tokens: int | None = None
     stream: bool = True
     use_internal_memory: bool = True
-    disable_hermes_native_memory: bool = True
 
 
 def _local_hermes_model_config() -> dict[str, Any]:
@@ -276,7 +275,7 @@ class HermesAgentBackend:
 
     def oneshot(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, Any]],
         system_prompt: str = "",
         tools: bool = False,
         *,
@@ -324,12 +323,11 @@ class HermesAgentBackend:
             max_tokens=self.config.max_tokens,
             stream=self.config.stream,
             use_internal_memory=self.config.use_internal_memory,
-            disable_hermes_native_memory=self.config.disable_hermes_native_memory,
         )
 
     def _run_helper_once(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, Any]],
         system_prompt: str,
         *,
         tools: bool = False,
@@ -491,7 +489,8 @@ class HermesAgentBackend:
         messages = result.get("messages")
         if isinstance(messages, list):
             with self._lock:
-                self._messages = messages
+                if self._agent is agent:
+                    self._messages = messages
         return str(result.get("final_response") or "")
 
     def _build_system_prompt(self, system_prompt: str, context: AgentContext | None = None) -> str:
@@ -537,24 +536,6 @@ class HermesAgentBackend:
         if context.dialog_protocol and context.dialog_protocol.strip():
             sections.append("【附加对话协议】\n" + context.dialog_protocol.strip())
         return "\n\n".join(sections)
-
-    def _render_soul(self, soul: CharacterSoul) -> str:
-        parts = [f"### {soul.name}"]
-        if soul.character_setting.strip():
-            parts.append(soul.character_setting.strip())
-        if soul.visual_identity.strip():
-            parts.append("视觉身份：" + soul.visual_identity.strip())
-        if soul.emotion_tags.strip():
-            parts.append("立绘/情绪标签：\n" + soul.emotion_tags.strip())
-        return "\n".join(parts)
-
-    def _render_memories(self, memories: dict[str, list[str]]) -> str:
-        blocks: list[str] = []
-        for name, items in (memories or {}).items():
-            clean = [str(item).strip() for item in items if str(item).strip()]
-            if clean:
-                blocks.append(f"### {name}\n" + "\n".join(f"- {item}" for item in clean))
-        return "\n\n".join(blocks)
 
     def _get_agent(self, system_prompt: str, *, memory_home: str | None = None) -> Any:
         if (

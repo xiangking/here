@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from infrastructure.paths import get_app_paths
+from services.config.credentials import transform
 from typing import Any
 
 import yaml
@@ -29,7 +30,7 @@ class MessagingConfig:
                 continue
             loaded = cls._load_yaml(expanded)
             if loaded:
-                config.merge(loaded)
+                config.merge(transform(loaded, encrypt=False))
                 break
         config.merge(cls._from_env())
         return config
@@ -105,6 +106,6 @@ class MessagingConfig:
         target = Path(path) if path is not None else get_app_paths().config_dir / "messaging.yaml"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
-            yaml.safe_dump(self._data, allow_unicode=True, sort_keys=False),
+            yaml.safe_dump(transform(self._data, encrypt=True), allow_unicode=True, sort_keys=False),
             encoding="utf-8",
         )

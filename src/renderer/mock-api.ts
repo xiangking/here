@@ -73,7 +73,6 @@ const state: DesktopState = {
       hermes_reasoning_config: {},
       hermes_max_tokens: null,
       hermes_use_internal_memory: true,
-      hermes_disable_native_memory: true,
       tts_extra_configs: { "edge-tts": { voice: "zh-CN-XiaoxiaoNeural", rate: "+0%" } },
       asr_extra_configs: { vosk: { model_path: "", sample_rate: 16000, chunk_size: 8192 } },
       t2i_extra_configs: {},
@@ -92,12 +91,12 @@ const state: DesktopState = {
       asr_whisper_device: "auto",
       asr_whisper_compute_type: "",
       music_volumn: 30,
-      theme_color: "rgba(50,50,50,200)",
+      theme_color: "rgba(50,50,50,0.7843)",
       chat_ui_theme_path: "",
       bgm_path: "",
       background_path: "",
       dialog_box_width_pct: 81,
-      dialog_box_height_pct: 45,
+      dialog_box_height_pct: 0,
       dialog_box_collapsed: false,
       process_hint_collapsed: false,
       input_bar_collapsed: false,
@@ -152,7 +151,6 @@ const state: DesktopState = {
     dialog_width_pct: 80,
     dialog_padding: 40,
     options_gap: 10,
-    extras: {},
   },
   messaging: { telegram: { enabled: false }, discord: { enabled: false }, wechat: { enabled: false }, feishu: { enabled: false }, whatsapp: { enabled: false } },
   storage: { character_memory_dir: "", character_assets_dir: "" },
@@ -203,6 +201,7 @@ export function createMockApi(): HereDesktopApi {
     };
   };
   return {
+    requestMicrophone: async () => {},
     startRealtime: async () => { throw new Error("实时语音需要在 here 桌面应用中启动。"); },
     stopRealtime: async () => {},
     getState: async () => structuredClone(state),
@@ -257,7 +256,7 @@ export function createMockApi(): HereDesktopApi {
     },
     sendMessage: async (request) => {
       const now = new Date().toISOString();
-      state.history.push({ id: crypto.randomUUID(), role: "user", character_name: "你", text: request.text, created_at: now });
+      state.history.push({ id: request.requestId, role: "user", character_name: "你", text: request.text, created_at: now });
       send({ event: "chat_start", payload: { request_id: request.requestId, character_name: request.characterName } });
       setTimeout(() => {
         const item = {
@@ -278,7 +277,6 @@ export function createMockApi(): HereDesktopApi {
     saveAsset: async () => "",
     clearHistory: async () => { state.history = []; return []; },
     copyHistory: async () => {},
-    importLegacy: async () => ({ sourcePath: "/mock/here/.local/here", charactersImported: 2, settingsImported: true, warnings: [] }),
     importCodexPet: async () => null,
     localFileUrl: async (path) => path.startsWith("assets/") ? `./${path}` : path,
     windowAction: async (action) => {

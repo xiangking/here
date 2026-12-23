@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +29,9 @@ from core.sprite.character_profile import default_character_profile  # noqa: E40
 from infrastructure.asset_paths import UnsafeSpritePrefixError  # noqa: E402
 from infrastructure.paths import load_storage_paths  # noqa: E402
 from services.config.schema import Character, Sprite  # noqa: E402
+from core.agent.hermes_backend import HermesBackendConfig  # noqa: E402
+from core.agent.internal_agent_backend import InternalAgentBackend  # noqa: E402
+from internal_agent.agent import InternalAgent  # noqa: E402
 
 
 class RpcBridgeTests(unittest.TestCase):
@@ -75,14 +80,13 @@ class RpcBridgeTests(unittest.TestCase):
             "prepare_asr",
             "save_messaging",
             "save_storage",
-            "import_legacy",
             "resolve_assets",
         }
         self.assertEqual(set(rpc_bridge.RPC_METHOD_NAMES), expected)
         self.assertEqual(set(rpc_bridge.rpc_methods(self.backend)), expected)
 
     def test_reserved_dialog_names_remain_system_messages(self) -> None:
-        for name in ("COT", "CHOICE", "STAT", "SCENE", "bgm", "CG", "NARR", "选项", "场景"):
+        for name in ("COT", "CHOICE", "STAT", "SCENE", "bgm", "CG", "NARR", "choice", "scene"):
             self.assertTrue(self.backend._is_reserved_dialog_name(name), name)
         self.assertFalse(self.backend._is_reserved_dialog_name(self.backend.config.resolve_active_character_name()))
 
@@ -425,6 +429,70 @@ class RpcBridgeTests(unittest.TestCase):
         history = self.backend._history()
         self.assertEqual(history[-1]["character_name"], "CHOICE")
         self.assertEqual(history[-1]["request_id"], "request-1")
+
+    def test_screen_observation_does_not_join_chat_history(self) -> None:
+        backend = self.backend
+        backend.agent = InternalAgentBackend(HermesBackendConfig(use_internal_memory=False))
+        with patch.object(InternalAgent, "_request", return_value={"content": '{"habits":[]}'}) as model:
+            backend.agent.chat("first turn", stream=False)
+            result = backend.observe_screen({"attachments": [{"dataUrl": "data:image/png;base64,YWJj"}]})
+            self.assertTrue(result["observed"])
+            observation = str(model.call_args.args[0])
+            self.assertIn("data:image/png;base64,YWJj", observation)
+            self.assertNotIn("first turn", observation)
+            backend.agent.chat("next turn", stream=False)
+            request = str(model.call_args.args[0])
+            self.assertIn("first turn", request)
+            self.assertNotIn("data:image", request)
+            self.assertNotIn("同桌观察助手", request)
+
+    def test_delayed_reply_is_discarded_after_character_switch(self) -> None:
+        backend = self.backend
+        original = backend.config.resolve_active_character_name()
+        other = self._add_probe_character("SwitchProbe", "switch_probe")
+        backend.agent = InternalAgentBackend(HermesBackendConfig(use_internal_memory=False))
+        backend.tts = None
+        entered, resume = threading.Event(), threading.Event()
+
+        def delayed(messages, **kwargs):
+            entered.set()
+            self.assertTrue(resume.wait(5))
+            return {"content": "late reply"}
+
+        try:
+            with patch.object(InternalAgent, "_request", side_effect=delayed) as model, \
+                    patch.object(rpc_bridge, "event"), ThreadPoolExecutor(max_workers=1) as pool:
+                for target in (other.name, original):
+                    entered.clear()
+                    resume.clear()
+                    turn = pool.submit(backend.chat, {"text": "old private turn"})
+                    try:
+                        self.assertTrue(entered.wait(5))
+                        backend.set_active_character(other.name)
+                        if target == original:
+                            backend.set_active_character(original)
+                    finally:
+                        resume.set()
+                    self.assertEqual(turn.result(timeout=5)["dialogs"], [])
+                    self.assertFalse(any(row["text"] == "late reply" for row in backend._history()))
+                    backend.agent.chat("new turn", stream=False)
+                    self.assertNotIn("old private turn", str(model.call_args.args[0]))
+                    backend.set_active_character(original)
+        finally:
+            backend.config.set_active_character_name(original)
+            self._remove_probe_character(other)
+
+    def test_stale_memory_edit_is_rejected(self) -> None:
+        backend = self.backend
+        name = backend.config.resolve_active_character_name()
+        before = backend.memory.read_user_profile(name)
+        try:
+            backend.update_memory({"kind": "user", "entries": ["new"], "expected_entries": before})
+            with self.assertRaisesRegex(ValueError, "记忆已更新"):
+                backend.update_memory({"kind": "user", "entries": ["stale"], "expected_entries": before})
+            self.assertEqual(backend.memory.read_user_profile(name), ["new"])
+        finally:
+            backend.memory.write_user_profile(name, before)
 
     def test_revert_history_removes_selected_user_turn_and_everything_after_it(self) -> None:
         self.backend._append_history("assistant", "here", "第一条")
@@ -798,6 +866,61 @@ class RpcBridgeTests(unittest.TestCase):
             self.backend.config.save_characters_config()
             self.backend.reload_runtime()
 
+    def test_existing_ambiguous_memory_path_is_not_reused(self):
+        from services.config.config_manager import load_characters
+        row = self.backend.state()["config"]["characters"][0]
+        row.pop("character_id")
+        row.pop("memory_directory")
+        rows = [{**row, "name": name} for name in ("Alice A", "Alice_A", "Sample")]
+        first, second, unique = load_characters(rows)
+        self.assertFalse(first.memory_directory or second.memory_directory)
+        self.assertNotEqual(first.character_id, second.character_id)
+        self.assertEqual(unique.memory_directory, "Sample")
+        self.assertEqual(first.character_id, load_characters(rows)[0].character_id)
+
+    def test_character_memory_is_independent_of_display_name(self):
+        backend = self.backend
+        previous = backend.config.resolve_active_character_name()
+        image = str(_BACKEND_ROOT / "defaults/characters/here/here_neutral.png")
+        names = ["Alice A", "Alice_A"]
+        try:
+            for name in names:
+                backend.create_character({"name": name, "setting": "fixture", "paths": [image]})
+            backend.memory.write_user_profile(names[0], ["private"])
+            self.assertEqual(backend.memory.read_user_profile(names[1]), [])
+            backend.delete_character({"name": names[1], "delete_memory": True})
+            self.assertEqual(backend.memory.read_user_profile(names[0]), ["private"])
+            original = backend.memory.agent_home(names[0])
+            characters = backend.state()["config"]["characters"]
+            renamed = "Renamed Alice"
+            next(c for c in characters if c["name"] == names[0])["name"] = renamed
+            backend.save_config({"characters": characters})
+            names.append(renamed)
+            self.assertEqual(backend.memory.agent_home(renamed), original)
+            self.assertEqual(backend.memory.read_user_profile(renamed), ["private"])
+        finally:
+            for name in names:
+                if backend.config.get_character_by_name(name):
+                    backend.delete_character({"name": name, "delete_memory": True})
+            backend.set_active_character(previous)
+
+    def test_settings_rejection_and_write_failure_restore_previous_config(self):
+        backend = self.backend
+        original = backend.state()["config"]
+        draft = copy.deepcopy(original)
+        draft["api_config"]["realtime_model"] = "new-test-model"
+        draft["system_config"]["theme_color"] = "#004466"
+        draft["characters"][0]["sprite_prefix"] = "../invalid"
+        with self.assertRaises(ValueError):
+            backend.save_config(draft)
+        self.assertEqual(backend.state()["config"], original)
+        draft["characters"] = original["characters"]
+        with patch.object(backend.config, "save_system_config", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                backend.save_config(draft)
+        backend.config.reload()
+        self.assertEqual(backend.state()["config"], original)
+
     def test_save_config_rejects_absolute_sprite_prefix(self) -> None:
         payload = self.backend.state()
         characters = payload["config"]["characters"]
@@ -808,12 +931,12 @@ class RpcBridgeTests(unittest.TestCase):
         saved = next(item for item in self.backend.config.config.characters if item.name == characters[0]["name"])
         self.assertEqual(saved.sprite_prefix, original_prefix)
 
-    def test_chat_ui_theme_snapshot_filters_qss_and_clamps_layout(self) -> None:
+    def test_chat_ui_theme_snapshot_only_returns_bounded_layout(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             theme_path = Path(root) / "chat_ui_theme.json"
             theme_path.write_text(
                 '{"dialog_offset_y": 900, "dialog_width_pct": 12, "dialog_padding": 500, '
-                '"options_gap": -4, "dialog_label": {"extra_qss": "color: white; width: 900px; border: 1px solid red;"}}',
+                '"options_gap": -4, "extras": {"color": "white"}}',
                 encoding="utf-8",
             )
             snapshot = rpc_bridge.chat_ui_theme_snapshot(theme_path.as_posix())
@@ -823,7 +946,7 @@ class RpcBridgeTests(unittest.TestCase):
         self.assertEqual(snapshot["dialog_width_pct"], 30)
         self.assertEqual(snapshot["dialog_padding"], 120)
         self.assertEqual(snapshot["options_gap"], 0)
-        self.assertEqual(snapshot["extras"]["dialog_label.extra_qss"], "color: white; border: 1px solid red;")
+        self.assertNotIn("extras", snapshot)
 
     def test_chat_platform_bridge_is_restarted_with_selected_channel(self) -> None:
         sentinel = object()

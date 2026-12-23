@@ -218,7 +218,7 @@ def import_codex_pet_as_character(
 
     cfg.config.characters.append(character)
     cfg.save_characters_config()
-    _ensure_character_memory(display_name, metadata)
+    _ensure_character_memory(display_name, metadata, AgentMemoryStore(key=cfg.memory_key))
     if make_active:
         cfg.set_active_character_name(display_name)
     return CodexPetImportResult(
@@ -281,11 +281,11 @@ def _safe_slug(value: str) -> str:
 
 def _unique_character_name(base_name: str, existing_names: list[str]) -> str:
     base = str(base_name or "Codex Pet").strip() or "Codex Pet"
-    used = {n for n in existing_names if n}
-    if base not in used:
+    used = {n.casefold() for n in existing_names if n}
+    if base.casefold() not in used:
         return base
     index = 2
-    while f"{base} {index}" in used:
+    while f"{base} {index}".casefold() in used:
         index += 1
     return f"{base} {index}"
 
@@ -400,8 +400,7 @@ def _emotion_tags(sprite_state_rows: list[tuple[str, str, str, str]]) -> str:
     return "\n".join(lines)
 
 
-def _ensure_character_memory(name: str, metadata: dict[str, Any]) -> None:
-    store = AgentMemoryStore()
+def _ensure_character_memory(name: str, metadata: dict[str, Any], store: AgentMemoryStore) -> None:
     if store.read_character_memories(name):
         return
     source = str(metadata.get("name") or metadata.get("id") or "").strip()

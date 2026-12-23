@@ -4,14 +4,10 @@ from typing import Any
 
 from bridge import hooks
 from bridge.deps import (
-    ApiConfig,
-    Character,
     DeliveryCapabilityProbe,
     MessagingConfig,
-    SystemConfig,
     load_storage_paths,
 )
-from infrastructure.asset_paths import UnsafeSpritePrefixError, sprite_prefix_in_use, validate_sprite_prefix
 
 
 def state(self) -> dict[str, Any]:
@@ -57,44 +53,17 @@ def state(self) -> dict[str, Any]:
 
 
 def save_config(self, payload: dict[str, Any]) -> dict[str, Any]:
-    rename = payload.get("character_rename") if isinstance(payload.get("character_rename"), dict) else {}
-    old_name = str(rename.get("old_name") or "").strip()
-    new_name = str(rename.get("new_name") or "").strip()
-    if "api_config" in payload:
-        self.config.config.api_config = ApiConfig.model_validate(payload["api_config"])
-        self.config.save_api_config()
-    if "system_config" in payload:
-        self.config.config.system_config = SystemConfig.model_validate(payload["system_config"])
-        self.config.save_system_config()
-    if "characters" in payload:
-        characters = [Character.model_validate(item) for item in payload["characters"]]
-        seen: set[str] = set()
-        for character in characters:
-            prefix = str(character.sprite_prefix or "").strip()
-            if not prefix:
-                continue
-            try:
-                prefix = validate_sprite_prefix(prefix)
-            except UnsafeSpritePrefixError as exc:
-                raise ValueError(str(exc)) from exc
-            if prefix in seen or sprite_prefix_in_use(characters, prefix, exclude_name=character.name):
-                raise ValueError(f"资源前缀已被其他角色使用：{prefix}")
-            seen.add(prefix)
-            character.sprite_prefix = prefix
-        self.config.config.characters = characters
-        self.config.save_characters_config()
-    if old_name and new_name and old_name != new_name:
-        try:
-            self.memory.rename_character(old_name, new_name)
-        except FileNotFoundError:
-            pass
-    self.reload_runtime()
-    return self.state()
+    from bridge.settings import save_settings
+
+    with self.history_lock:
+        return save_settings(self, payload)
 
 
 def set_active_character(self, name: str) -> dict[str, Any]:
-    active = self.config.set_active_character_name(name)
-    self.agent.reset_session()
+    with self.history_lock:
+        active = self.config.set_active_character_name(name)
+        self.chat_generation += 1
+        self.agent.reset_session()
     hooks.event("character", {"name": active})
     return self.state()
 
@@ -103,10 +72,13 @@ def update_memory(self, payload: dict[str, Any]) -> dict[str, Any]:
     name = str(payload.get("character_name") or self.config.resolve_active_character_name())
     kind = str(payload.get("kind") or "character")
     entries = [str(item).strip() for item in payload.get("entries", []) if str(item).strip()]
-    if kind == "user":
-        with self.history_lock:
+    with self.history_lock:
+        expected = payload.get("expected_entries")
+        read = self.memory.read_user_profile if kind == "user" else self.memory.read_character_memories
+        if expected is not None and read(name) != expected:
+            raise ValueError("记忆已更新，请重新打开设置后再编辑。")
+        if kind == "user":
             self.memory.write_user_profile(name, entries)
-    else:
-        with self.history_lock:
+        else:
             self.memory.write_character_memories(name, entries)
-    return {"character": self.memory.read_character_memories(name), "user": self.memory.read_user_profile(name)}
+        return {"character": self.memory.read_character_memories(name), "user": self.memory.read_user_profile(name)}

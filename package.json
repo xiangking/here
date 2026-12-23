@@ -1,7 +1,7 @@
 {
   "name": "here-electron",
   "version": "0.1.0",
-  "description": "Electron desktop companion migrated from the Qt-based here application",
+  "description": "Electron desktop companion",
   "main": "dist-electron/main/main.js",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -55,6 +55,7 @@
         "filter": [
           "**/*",
           "!.venv/**/*",
+          "!.local/**/*",
           "!.runtime-build/**/*",
           "!__pycache__/**/*",
           "!tests/**/*",

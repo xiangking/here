@@ -30,7 +30,6 @@ class HereBackend:
     shutdown = runtime_ops.shutdown
     _history = history_ops._history
     _append_history = history_ops._append_history
-    _write_history = history_ops._write_history
     clear_history = history_ops.clear_history
     revert_history = history_ops.revert_history
     _is_reserved_dialog_name = staticmethod(chat_ops._is_reserved_dialog_name)
@@ -78,4 +77,3 @@ class HereBackend:
     list_models = messaging_ops.list_models
     save_messaging = messaging_ops.save_messaging
     save_storage = storage_ops.save_storage
-    import_legacy = storage_ops.import_legacy

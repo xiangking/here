@@ -16,8 +16,6 @@ import queue
 from services.i18n.lang import normalize_lang
 from services.asr.protocols import ASRAdapter, TranscriptionCallback
 
-# Legacy project-relative fallback. New first-use downloads use app_home/models.
-VOSK_MODEL_PATH = "./assets/system/models/vosk-model-small-cn-0.22"
 VOSK_SMALL_CN_MODEL_DIRNAME = "vosk-model-small-cn-0.22"
 
 ASR_PROVIDER_REQUIREMENTS: dict[str, tuple[str | tuple[str, ...], ...]] = {
@@ -117,12 +115,9 @@ def default_vosk_model_path() -> str:
     bundled = bundled_vosk_model_path()
     if bundled:
         return bundled
-    try:
-        from infrastructure.paths import get_app_paths
+    from infrastructure.paths import get_app_paths
 
-        return (get_app_paths().models_dir / VOSK_SMALL_CN_MODEL_DIRNAME).as_posix()
-    except Exception:
-        return VOSK_MODEL_PATH
+    return (get_app_paths().models_dir / VOSK_SMALL_CN_MODEL_DIRNAME).as_posix()
 
 
 def get_asr_log() -> logging.Logger:

@@ -7,7 +7,6 @@ from typing import Any
 
 from core.timezone import DEFAULT_FALLBACK_TIMEZONE, now_in_timezone, resolve_timezone
 from internal_agent.context import AgentMemoryStore
-from internal_agent.context import memory_slug
 from internal_agent.session_store import SessionStore
 
 
@@ -46,7 +45,7 @@ class MemoryDreamer:
                 pass
             sessions = self.sessions.list_sessions(
                 limit=max(limit, min_sessions),
-                character_name=memory_slug(name),
+                character_name=self.memory.key(name),
             )
             sessions = [s for s in sessions if s.get("message_count", 0) > 0][:limit]
             if len(sessions) < min_sessions:

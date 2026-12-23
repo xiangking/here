@@ -1,8 +1,5 @@
-import requests
-import threading
-import queue
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional
 
 from infrastructure.paths import get_app_paths
 from services.t2i.protocols import T2IAdapter
@@ -56,16 +53,7 @@ class T2IManager:
         # Use the adapter for T2I operations
         self.t2i_adapter: Optional[T2IAdapter] = t2i_adapter
 
-        # Work queue for processing image generation requests
-        self.task_queue = queue.Queue()
-        self.worker_thread = threading.Thread(target=self._process_queue, daemon=True)
-        self.worker_thread.start()
-
-    def set_t2i_adapter(self, adapter: T2IAdapter):
-        """Allows switching the T2I adapter at runtime."""
-        self.t2i_adapter = adapter
-
-    def t2i(self, prompt: str, prompt_processor: Optional[Any] = None, **kwargs) -> Optional[str]:
+    def t2i(self, prompt: str, **kwargs) -> Optional[str]:
         """
         Generates T2I image using the currently set adapter and returns the file path.
         """
@@ -90,40 +78,3 @@ class T2IManager:
             file_path=file_path.as_posix(),
             **kwargs
         )
-
-    def switch_model(self, model_info: Dict[str, Any]):
-        """Switches the T2I model/configuration via the adapter."""
-        if self.t2i_adapter:
-            self.t2i_adapter.switch_model(model_info)
-        else:
-            print("Error: Cannot switch model, T2I adapter is not set.")
-
-    def _process_queue(self):
-        """Worker thread to process T2I generation tasks in the queue sequentially."""
-        while True:
-            task = self.task_queue.get()
-            if task is None:  # Termination signal
-                break
-            try:
-                if task['type'] == 'generate':
-                    self.t2i(task['prompt'], task['prompt_processor'], **task['kwargs'])
-                # Add other task types (e.g., 'inpaint', 'upscale') here
-            except Exception as e:
-                print(f"T2I task failed: {e}")
-            finally:
-                self.task_queue.task_done()
-                
-    def queue_generation(self, prompt: str, prompt_processor: Optional[Any] = None, **kwargs):
-        """Adds a T2I generation request to the queue."""
-        self.task_queue.put({
-            'type': 'generate',
-            'prompt': prompt,
-            'prompt_processor': prompt_processor,
-            'kwargs': kwargs
-        })
-
-    def shutdown(self):
-        """Shuts down the queue and worker thread."""
-        print("Shutting down T2IManager worker thread...")
-        self.task_queue.put(None)
-        self.worker_thread.join()

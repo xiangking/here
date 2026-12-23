@@ -174,85 +174,6 @@ class CharacterManagerAssetGuardTests(unittest.TestCase):
             self.assertTrue((shared / "sprite.png").is_file())
             self.assertEqual([item.name for item in manager._config_manager.config.characters], ["two"])
 
-    def test_delete_single_sprite_leaves_files_outside_owned_dir(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-sprite-") as raw:
-            base = Path(raw)
-            assets = base / "characters"
-            voices = base / "voices"
-            models = base / "models"
-            assets.mkdir()
-            outside = base / "outside.png"
-            outside.write_bytes(b"outside")
-            character = _character("hero", "../escape")
-            character.sprites = [{"path": outside.as_posix(), "voice_path": ""}]
-            manager = self._manager([character], assets, voices, models)
-
-            message, remaining, _ = manager.delete_single_sprite("hero", 0)
-
-            self.assertIn("已删除", message)
-            self.assertEqual(remaining, [])
-            self.assertTrue(outside.is_file())
-            self.assertEqual(character.sprites, [])
-
-    def test_delete_single_sprite_keeps_a_file_shared_with_another_sprite(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-shared-sprite-") as raw:
-            base = Path(raw)
-            assets = base / "characters"
-            owned = assets / "hero"
-            owned.mkdir(parents=True)
-            shared = owned / "neutral.png"
-            shared.write_bytes(b"png")
-            character = _character("hero", "hero")
-            character.sprites = [
-                Sprite(path=shared, state_name="neutral"),
-                Sprite(path=shared, state_name="happy"),
-            ]
-            manager = self._manager([character], assets, base / "voices", base / "models")
-
-            manager.delete_single_sprite("hero", 0)
-
-            self.assertTrue(shared.is_file())
-            self.assertEqual(len(character.sprites), 1)
-
-    def test_delete_single_sprite_keeps_a_file_shared_with_another_character(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-shared-file-") as raw:
-            base = Path(raw)
-            assets = base / "characters"
-            shared_dir = assets / "shared"
-            shared_dir.mkdir(parents=True)
-            shared = shared_dir / "sprite.png"
-            shared.write_bytes(b"png")
-            one = _character("one", "shared")
-            two = _character("two", "shared")
-            one.sprites = [Sprite(path=shared, state_name="neutral")]
-            two.sprites = [Sprite(path=shared, state_name="neutral")]
-            manager = self._manager([one, two], assets, base / "voices", base / "models")
-
-            manager.delete_single_sprite("one", 0)
-
-            self.assertTrue(shared.is_file())
-            self.assertEqual(len(one.sprites), 0)
-            self.assertEqual(len(two.sprites), 1)
-
-    def test_delete_all_sprites_keeps_a_directory_referenced_by_another_character(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-shared-dir-") as raw:
-            base = Path(raw)
-            assets = base / "characters"
-            shared_dir = assets / "shared"
-            shared_dir.mkdir(parents=True)
-            shared = shared_dir / "sprite.png"
-            shared.write_bytes(b"png")
-            one = _character("one", "shared")
-            two = _character("two", "other")
-            one.sprites = [Sprite(path=shared, state_name="neutral")]
-            two.sprites = [Sprite(path=shared, state_name="neutral")]
-            manager = self._manager([one, two], assets, base / "voices", base / "models")
-
-            manager.delete_all_sprites("one")
-
-            self.assertTrue(shared.is_file())
-            self.assertEqual(one.sprites, [])
-
     def test_delete_character_keeps_a_file_referenced_by_a_surviving_character(self) -> None:
         with tempfile.TemporaryDirectory(prefix="here-char-survivor-") as raw:
             base = Path(raw)
@@ -292,38 +213,6 @@ class CharacterManagerAssetGuardTests(unittest.TestCase):
             self.assertIn("已删除", message)
             self.assertNotIn("RelativeOwner", names)
             self.assertTrue(shared.is_file(), "supported characters/... references must resolve via AppPaths")
-
-    def test_delete_all_sprites_keeps_visual_reference_file(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-visual-ref-") as raw:
-            base = Path(raw)
-            owned_dir = AppPaths(base).characters_dir / "visual_owner"
-            owned_dir.mkdir(parents=True)
-            shared = owned_dir / "sprite.png"
-            shared.write_bytes(b"png")
-            owner = _character("VisualOwner", "visual_owner")
-            owner.sprites = [Sprite(path=shared, state_name="neutral")]
-            owner.visual_reference_image = shared.as_posix()
-            manager = self._manager_with_app_paths(base, [owner])
-
-            manager.delete_all_sprites("VisualOwner")
-
-            self.assertTrue(shared.is_file(), "visual_reference_image must keep the file alive")
-            self.assertEqual(owner.sprites, [])
-
-    def test_add_character_rejects_traversal_prefix(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="here-char-add-") as raw:
-            base = Path(raw)
-            manager = self._manager([], base / "characters", base / "voices", base / "models")
-            message, names = manager.add_character(
-                "danger",
-                "#fff",
-                "../escape",
-                "setting",
-                character_profile=default_character_profile("danger"),
-            )
-            self.assertIn("资源前缀", message)
-            self.assertEqual(names, [])
-            self.assertEqual(manager._config_manager.config.characters, [])
 
 
 if __name__ == "__main__":

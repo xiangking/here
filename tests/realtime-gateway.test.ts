@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import type { BackendState } from "../src/shared/backend-types";
 import type { PythonSidecar } from "../src/main/python-sidecar";
 
@@ -14,7 +15,7 @@ vi.mock("electron", () => {
     stdout = { on() {} };
     stderr = { on() {} };
 
-    constructor() {
+    constructor(readonly env: Record<string, string>) {
       harness.workers.push(this);
     }
 
@@ -68,7 +69,7 @@ vi.mock("electron", () => {
 
   return {
     app: { getPath: () => harness.userData },
-    utilityProcess: { fork: () => new FakeWorker() },
+    utilityProcess: { fork: (_path: string, _args: string[], options: { env: Record<string, string> }) => new FakeWorker(options.env) },
   };
 });
 
@@ -117,6 +118,49 @@ describe("realtime gateway lifecycle", () => {
 
   afterEach(async () => {
     await rm(userData, { recursive: true, force: true });
+  });
+
+  it("preserves journals on failed rollback and clears only affected characters after success", async () => {
+    const gateway = new RealtimeGateway(createSidecar(), () => {}, () => {});
+    await gateway.start(stateFor("Alice"));
+    await gateway.start(stateFor("Bob"));
+    const profile = (name: string) => join(userData, "realtime", createHash("sha256").update(name).digest("hex").slice(0, 24), "ASSISTANT.md");
+    await expect(gateway.changeConversationHistory(async () => { throw new Error("invalid rollback"); })).rejects.toThrow("invalid rollback");
+    await access(profile("Alice"));
+    await access(profile("Bob"));
+
+    await expect(gateway.changeConversationHistory(async () => ({ result: "ok", characters: ["Alice"] }))).resolves.toBe("ok");
+    await expect(access(profile("Alice"))).rejects.toMatchObject({ code: "ENOENT" });
+    await access(profile("Bob"));
+
+    await gateway.changeConversationHistory(async () => ({ result: [] }));
+    await expect(access(profile("Bob"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("passes the custom Omni voice and service address to the Gateway", async () => {
+    const gateway = new RealtimeGateway(createSidecar(), () => {}, () => {});
+    const state = stateFor("Alice");
+    Object.assign(state.config.api_config, {
+      realtime_model: "qwen3.8-omni-flash-realtime",
+      realtime_voice: "Mia",
+      realtime_base_url: "wss://example.test/realtime",
+    });
+    await gateway.start(state);
+    expect(harness.workers[0].env.QWEN_OMNI_REALTIME_VOICE).toBe("Mia");
+    expect(harness.workers[0].env.QWEN_AUDIO_REALTIME_BASE_URL).toBe("wss://example.test/realtime");
+    await gateway.stop();
+  });
+
+  it("cancels a pending start before it can spawn a worker", async () => {
+    const gateway = new RealtimeGateway(createSidecar(), () => {}, () => {});
+    let finish!: (state: BackendState) => void;
+    const preparing = new Promise<BackendState>(resolve => { finish = resolve; });
+    const start = gateway.start(() => preparing);
+    const stop = gateway.stop();
+    finish(stateFor("Alice"));
+    await expect(start).rejects.toThrow("已取消");
+    await stop;
+    expect(harness.workers).toHaveLength(0);
   });
 
   it("notifies once when the main process stops the gateway", async () => {

@@ -6,14 +6,8 @@ export interface Attachment {
   dataUrl: string;
 }
 
-export interface LegacyImportReport {
-  sourcePath: string;
-  charactersImported: number;
-  settingsImported: boolean;
-  warnings: string[];
-}
-
 export interface HereDesktopApi {
+  requestMicrophone: () => Promise<void>;
   startRealtime: () => Promise<{ url: string; accessToken: string; characterName: string }>;
   stopRealtime: () => Promise<void>;
   getState: () => Promise<DesktopState>;
@@ -34,7 +28,6 @@ export interface HereDesktopApi {
   saveAsset: (sourcePath: string) => Promise<string>;
   clearHistory: () => Promise<[]>;
   copyHistory: () => Promise<void>;
-  importLegacy: () => Promise<LegacyImportReport | null>;
   importCodexPet: () => Promise<unknown | null>;
   localFileUrl: (path: string) => Promise<string>;
   windowAction: (action: "minimize" | "hide" | "close" | "toggle-pin") => Promise<boolean>;

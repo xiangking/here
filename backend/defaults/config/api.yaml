@@ -24,7 +24,6 @@ hermes_disabled_toolsets:
 hermes_reasoning_config: {}
 hermes_max_tokens: null
 hermes_use_internal_memory: true
-hermes_disable_native_memory: true
 tts_extra_configs:
   edge-tts:
     voice: zh-CN-XiaoxiaoNeural

@@ -9,13 +9,12 @@ asr_whisper_model_size: small
 asr_whisper_device: auto
 asr_whisper_compute_type: ''
 music_volumn: 30
-theme_color: rgba(50,50,50,200)
+theme_color: rgba(50,50,50,0.7843)
 bgm_path: ''
 background_path: ''
-chat_window_geometry_b64: ''
 chat_ui_theme_path: ''
 dialog_box_width_pct: 81
-dialog_box_height_pct: 45
+dialog_box_height_pct: 0
 dialog_box_collapsed: false
 process_hint_collapsed: false
 input_bar_collapsed: false

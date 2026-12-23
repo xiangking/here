@@ -19,6 +19,13 @@ describe("realtime voice catalog", () => {
     expect(realtimeVoiceOptions("qwen3.8-omni-flash-realtime", "longanqian", false)[0]?.id).toBe("Tina");
   });
 
+  it("offers compatible Omni voices without borrowing them for Qwen Audio", () => {
+    expect(realtimeVoiceOptions("qwen3.8-omni-flash-realtime").map(option => option.id)).toContain("Mia");
+    expect(realtimeVoiceOptions("qwen3.8-omni-flash-realtime").map(option => option.id)).not.toContain("Ethan");
+    expect(realtimeVoiceOptions("qwen3.5-omni-plus-realtime").map(option => option.id)).toContain("Ethan");
+    expect(realtimeVoiceOptions("qwen-audio-3.0-realtime-plus").map(option => option.id)).not.toContain("Mia");
+  });
+
   it("keeps an existing custom voice visible on first load", () => {
     expect(realtimeVoiceOptions("qwen-audio-3.0-realtime-plus", "my-cloned-voice")[0]).toEqual({
       id: "my-cloned-voice",

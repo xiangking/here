@@ -27,10 +27,9 @@ class ProactiveContactScheduler:
         contact_engine: ContactPlanEngine,
         agent_backend: Any,
         active_character_name: Callable[[], str],
-        emit_dialog: Callable[[AgentDialogMessage], None],
         enabled_getter: Callable[[], bool],
-        delivery_router: Any | None = None,
-        delivery_adapters: Any | None = None,
+        delivery_router: Any,
+        delivery_adapters: Any,
         audio_generator: Callable[[str, str], str] | None = None,
         photo_generator: Callable[[SelfieRequest], str] | None = None,
         timezone: str = DEFAULT_TIMEZONE,
@@ -42,7 +41,6 @@ class ProactiveContactScheduler:
         self.contact_engine = contact_engine
         self.agent_backend = agent_backend
         self.active_character_name = active_character_name
-        self.emit_dialog = emit_dialog
         self.enabled_getter = enabled_getter
         self.delivery_router = delivery_router
         self.delivery_adapters = delivery_adapters
@@ -258,10 +256,6 @@ class ProactiveContactScheduler:
         *,
         image_path: str = "",
     ) -> bool:
-        if self.delivery_router is None or self.delivery_adapters is None:
-            self.emit_dialog(dialog)
-            self._mark_delivery(active_name, contact_plan, item, "desktop_chat", "sent", "legacy_emit", now)
-            return True
         route = self.delivery_router.route(now=now)
         if not route.allowed:
             self._mark_delivery(active_name, contact_plan, item, route.channel, "skipped", route.reason, now)

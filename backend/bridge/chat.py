@@ -7,7 +7,7 @@ from bridge.deps import (
     AgentDialogMessage,
     AgentResponseStreamParser,
     DeliveryMessage,
-    NARR_ALIASES,
+    NARR,
     Path,
     SYSTEM_CHARACTER_NAME,
     SelfieRequest,
@@ -42,7 +42,7 @@ def _is_reserved_dialog_name(name: str) -> bool:
         or match_scene_name(normalized)
         or match_bgm_name(normalized)
         or match_cg_name(normalized)
-        or normalized in NARR_ALIASES
+        or normalized == NARR
     )
 
 
@@ -68,15 +68,9 @@ def _handle_system_action(
         return dialog
     if new_name not in str(user_text or "") and new_name not in str(dialog.text or ""):
         return dialog
-    before_home = self.memory.agent_home(old_name)
     renamed = self.config.rename_character(old_name, new_name)
     if renamed != new_name:
         return dialog
-    try:
-        if before_home.exists():
-            self.memory.rename_character(old_name, new_name)
-    except Exception as exc:
-        hooks.event("status", {"text": f"角色已重命名，但记忆目录迁移失败：{exc}", "busy": False})
     self.agent.reset_session()
     hooks.event("character", {"name": new_name})
     hooks.event("status", {"text": f"已将 {old_name} 命名为 {new_name}", "busy": False})
@@ -144,7 +138,7 @@ def _emit_dialog(
     )
     if publish:
         hooks.event("dialog", {**item, "translate": dialog.translate or "", "effect": dialog.effect or ""})
-    if publish and name not in NARR_ALIASES and item["text"]:
+    if publish and name != NARR and item["text"]:
         if self.tts is not None:
             threading.Thread(
                 target=self._emit_tts,
@@ -288,8 +282,18 @@ def _save_attachments(self, attachments: list[dict[str, Any]]) -> list[Path]:
 
 
 def chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+    generation = self.chat_generation
     with self.chat_lock:
-        return self._chat(payload)
+        if generation != self.chat_generation:
+            raise ValueError("会话已切换，请重新发送。")
+        agent = self.agent
+        try:
+            return self._chat(payload)
+        finally:
+            # A stream may have started between the switch and the agent reset.
+            # Discard its context before another turn can acquire chat_lock.
+            if generation != self.chat_generation:
+                agent.reset_session()
 
 
 def observe_screen(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -313,20 +317,11 @@ def observe_screen(self, payload: dict[str, Any]) -> dict[str, Any]:
             "如果没有足够证据，habits 输出 []。单次画面不能证明稳定习惯。\n"
             f"{refs}"
         )
-        context = build_agent_context(
-            config_manager=self.config,
-            memory_store=self.memory,
-            system_template=self._companion_context_template(),
-            session_id="screen-context",
-            selected_character_names=[name],
-            life_state="",
-        )
+        # An observation must never join the desktop agent's conversation or archive.
         with self.chat_lock:
-            raw = self.agent.chat(
-                build_hermes_user_message(prompt),
-                context=context,
-                stream=False,
-            )
+            if name != self.config.resolve_active_character_name():
+                return {"observed": False, "memories_added": 0}
+            raw = self.agent.oneshot(build_hermes_user_message(prompt), tools=False)
         text = str(raw or "").strip()
         start = text.find("{")
         parsed: dict[str, Any] = {}
@@ -338,29 +333,30 @@ def observe_screen(self, payload: dict[str, Any]) -> dict[str, Any]:
         candidates = parsed.get("habits", []) if isinstance(parsed, dict) else []
         if not isinstance(candidates, list):
             candidates = []
-        current = self.memory.read_user_profile(name)
-        added: list[str] = []
-        sensitive = re.compile(r"密码|验证码|口令|密钥|token|password|信用卡|身份证|私聊|聊天记录", re.IGNORECASE)
-        for item in candidates:
-            if not isinstance(item, dict):
-                continue
-            habit = str(item.get("habit") or "").strip()
-            try:
-                confidence = float(item.get("confidence") or 0)
-            except (TypeError, ValueError):
-                confidence = 0
-            if not habit or confidence < 0.7 or len(habit) > 240 or sensitive.search(habit):
-                continue
-            if any(re.sub(r"\s+", "", habit).casefold() == re.sub(r"\s+", "", old).casefold() for old in current):
-                continue
-            current.append(habit)
-            added.append(habit)
-        if added:
-            self.memory.write_user_profile(name, current[-100:])
+        with self.history_lock:
+            current = self.memory.read_user_profile(name)
+            added: list[str] = []
+            sensitive = re.compile(r"密码|验证码|口令|密钥|token|password|信用卡|身份证|私聊|聊天记录", re.IGNORECASE)
+            for item in candidates:
+                if not isinstance(item, dict):
+                    continue
+                habit = str(item.get("habit") or "").strip()
+                try:
+                    confidence = float(item.get("confidence") or 0)
+                except (TypeError, ValueError):
+                    confidence = 0
+                if not habit or confidence < 0.7 or len(habit) > 240 or sensitive.search(habit):
+                    continue
+                if any(re.sub(r"\s+", "", habit).casefold() == re.sub(r"\s+", "", old).casefold() for old in current):
+                    continue
+                current.append(habit)
+                added.append(habit)
+            if added:
+                self.memory.write_user_profile(name, current[-100:])
         now = time.monotonic()
         message = str(parsed.get("message") or "").strip() if isinstance(parsed, dict) else ""
         should_speak = bool(parsed.get("should_speak")) if isinstance(parsed, dict) else False
-        if should_speak and message and now - self.screen_context_last_prompt_at >= 30 * 60:
+        if should_speak and message and name == self.config.resolve_active_character_name() and now - self.screen_context_last_prompt_at >= 30 * 60:
             self.screen_context_last_prompt_at = now
             self._emit_dialog(
                 AgentDialogMessage(name=name, text=message, emotion="thinking"),
@@ -379,9 +375,10 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
     request_id = str(payload.get("request_id") or payload.get("requestId") or uuid.uuid4().hex)
     text = str(payload.get("text") or "").strip()
     name = str(payload.get("character_name") or payload.get("characterName") or self.config.resolve_active_character_name())
+    generation = self.chat_generation
+    agent = self.agent
     if name != self.config.resolve_active_character_name():
-        name = self.config.set_active_character_name(name)
-        self.agent.reset_session()
+        raise ValueError("角色已切换，请重新发送。")
     character = self.config.get_character_by_name(name)
     if character is None:
         raise ValueError(f"角色不存在：{name}")
@@ -391,6 +388,7 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         "user",
         "你",
         text or "[图片]",
+        id=request_id,
         request_id=request_id,
         attachments=[path.name for path in paths],
         context_character_name=name,
@@ -412,13 +410,18 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         life_state=life_state,
     )
     recent_voice = [item for item in self._history() if (
-        item.get("voice_mode") == "realtime" and item.get("context_character_name") == name
+        item.get("voice_mode") == "realtime" and (
+            item["character_id"] == character.character_id if item.get("character_id")
+            else item.get("context_character_name") == name
+        )
     )][-12:]
     if recent_voice:
         from dataclasses import replace
         transcript = "\n".join(f'{item["character_name"]}: {item["text"]}' for item in recent_voice)[-6000:]
         context = replace(context, session_summary=f"{context.session_summary}\n最近的实时通话记录（事实参考）：\n{transcript}")
-    raw = self.agent.chat(
+    if generation != self.chat_generation:
+        raise ValueError("会话已切换，请重新发送。")
+    raw = agent.chat(
         build_hermes_user_message(message_text),
         context=context,
         stream=bool(self.config.config.api_config.hermes_streaming),
@@ -428,13 +431,17 @@ def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
     dialogs: list[AgentDialogMessage] = []
 
     def publish_dialog(raw_dialog: AgentDialogMessage) -> None:
-        current_name = self.config.resolve_active_character_name()
-        dialog = self._handle_system_action(raw_dialog, active_character=current_name, user_text=text)
-        current_name = self.config.resolve_active_character_name()
-        if not self._is_reserved_dialog_name(str(dialog.name or "")) and str(dialog.name or "").strip() != current_name:
-            dialog = dialog.model_copy(update={"name": current_name})
-        dialogs.append(dialog)
-        self._route_chat_dialog(dialog, request_id, current_name)
+        nonlocal name
+        with self.history_lock:
+            if generation != self.chat_generation or name != self.config.resolve_active_character_name():
+                return
+            dialog = self._handle_system_action(raw_dialog, active_character=name, user_text=text)
+            # A system action may have named a placeholder character.
+            name = self.config.resolve_active_character_name()
+            if not self._is_reserved_dialog_name(str(dialog.name or "")) and str(dialog.name or "").strip() != name:
+                dialog = dialog.model_copy(update={"name": name})
+            dialogs.append(dialog)
+            self._route_chat_dialog(dialog, request_id, name)
 
     for chunk in chunks:
         value = chunk if isinstance(chunk, str) else str(chunk or "")

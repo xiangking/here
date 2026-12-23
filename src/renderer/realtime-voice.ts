@@ -23,6 +23,7 @@ export class RealtimeVoice {
   private cursor = 0;
   private inputRate = 16000;
   private generation = 0;
+  private microphoneRequested = false;
   private muted = false;
   private ready = false;
   private starting = false;
@@ -37,33 +38,60 @@ export class RealtimeVoice {
 
   get active(): boolean { return this.client !== null || this.starting; }
 
-  async start(): Promise<void> {
+  get microphoneActive(): boolean { return this.microphoneRequested; }
+
+  private async connectMicrophone(audio: AudioContext, generation: number): Promise<void> {
+    await this.api.requestMicrophone();
+    if (generation !== this.generation) return;
+    const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (generation !== this.generation) { media.getTracks().forEach(track => track.stop()); return; }
+    this.media = media;
+    await audio.audioWorklet.addModule(workletUrl);
+    if (generation !== this.generation) return;
+    this.source = audio.createMediaStreamSource(media);
+    this.microphone = new AudioWorkletNode(audio, "here-realtime-microphone");
+    this.microphone.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+      if (!this.ready || !this.client?.ready || !this.audio || this.client.bufferedAmount > 65536) { this.resampler.reset(); return; }
+      const samples = this.resampler.process(new Float32Array(data), this.audio.sampleRate, this.inputRate);
+      if (samples.length) this.client.send({ type: "audio.append", audio: pcmBase64(samples) });
+    };
+    this.source.connect(this.microphone);
+    this.microphone.connect(audio.destination);
+  }
+
+  async enableMicrophone(): Promise<void> {
+    if (!this.audio || !this.client || !this.ready) throw new Error("实时语音正在连接，请稍后再试。");
+    if (this.microphoneRequested) return;
+    const generation = this.generation;
+    this.microphoneRequested = true;
+    this.onState("connecting");
+    try {
+      await this.connectMicrophone(this.audio, generation);
+      if (generation === this.generation) this.onState("listening");
+    } catch (error) {
+      if (generation !== this.generation) return;
+      await this.stop();
+      throw error;
+    }
+  }
+
+  async start(withMicrophone = true): Promise<void> {
     if (this.active) return;
     await this.stopPromise;
     if (this.active) return;
     const generation = ++this.generation;
     this.starting = true;
+    this.microphoneRequested = withMicrophone;
     this.onState("connecting");
     try {
       const audio = new AudioContext();
       this.audio = audio;
       await audio.resume();
+      if (generation !== this.generation) return;
       const connection = await this.api.startRealtime();
       if (generation !== this.generation) return;
-      const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-      if (generation !== this.generation) { media.getTracks().forEach(track => track.stop()); return; }
-      this.media = media;
-      await audio.audioWorklet.addModule(workletUrl);
+      if (withMicrophone) await this.connectMicrophone(audio, generation);
       if (generation !== this.generation) return;
-      this.source = audio.createMediaStreamSource(media);
-      this.microphone = new AudioWorkletNode(audio, "here-realtime-microphone");
-      this.microphone.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
-        if (!this.ready || !this.client?.ready || !this.audio || this.client.bufferedAmount > 65536) { this.resampler.reset(); return; }
-        const samples = this.resampler.process(new Float32Array(data), this.audio.sampleRate, this.inputRate);
-        if (samples.length) this.client.send({ type: "audio.append", audio: pcmBase64(samples) });
-      };
-      this.source.connect(this.microphone);
-      this.microphone.connect(audio.destination);
       const [{ GatewayClient }, { gatewayWebSocketProtocols }] = await Promise.all([
         import("qwen-audio-agent/gateway-client-sdk"), import("qwen-audio-agent/gateway-websocket-auth"),
       ]);
@@ -101,10 +129,11 @@ export class RealtimeVoice {
     } finally { if (generation === this.generation) this.starting = false; }
   }
 
-  stop(): Promise<void> {
+  stop(stopGateway = true): Promise<void> {
     ++this.generation;
     this.finishConnecting?.(new Error("实时会话已结束。"));
     this.starting = false;
+    this.microphoneRequested = false;
     this.ready = false;
     this.clearPlayback("session_closed");
     this.client?.stop(); this.client = null;
@@ -114,7 +143,7 @@ export class RealtimeVoice {
     const audio = this.audio; this.audio = null;
     this.resampler.reset(); this.transcripts.clear(); this.cancelled.clear();
     this.onState("stopped");
-    this.stopPromise = Promise.all([audio?.close(), this.api.stopRealtime()]).then(() => {});
+    this.stopPromise = Promise.all([audio?.close(), stopGateway ? this.api.stopRealtime() : undefined]).then(() => {});
     return this.stopPromise;
   }
 
@@ -124,7 +153,7 @@ export class RealtimeVoice {
   }
 
   sendText(text: string): void {
-    if (!this.ready || !this.client?.ready) throw new Error("实时语音尚未连接，请先开启麦克风。");
+    if (!this.ready || !this.client?.ready) throw new Error("实时语音尚未连接，请稍后再试。");
     this.client.send({ type: "input.message", text });
   }
 

@@ -41,11 +41,36 @@ describe("realtime voice lifecycle", () => {
     vi.stubGlobal("navigator", { language: "zh-CN", mediaDevices: {
       getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })),
     } });
-    api = { startRealtime: vi.fn(async () => ({ url: "ws://127.0.0.1:1234/api/realtime", accessToken: "a".repeat(32), characterName: "Alice" })), stopRealtime: vi.fn(async () => {}) } as unknown as HereDesktopApi;
+    api = { requestMicrophone: vi.fn(async () => {}), startRealtime: vi.fn(async () => ({ url: "ws://127.0.0.1:1234/api/realtime", accessToken: "a".repeat(32), characterName: "Alice" })), stopRealtime: vi.fn(async () => {}) } as unknown as HereDesktopApi;
     voice = new RealtimeVoice(api, () => {}, () => {});
   });
   afterEach(async () => {
     await voice.stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks();
+  });
+
+  it("sends text without mic permission and enables audio on the same connection only on request", async () => {
+    await voice.start(false);
+    voice.sendText("hello");
+    expect(api.requestMicrophone).not.toHaveBeenCalled();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(voice.microphoneActive).toBe(false);
+    await voice.enableMicrophone();
+    expect(voice.microphoneActive).toBe(true);
+    expect(api.startRealtime).toHaveBeenCalledOnce();
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a delayed permission grant after cancellation", async () => {
+    let grant!: () => void;
+    vi.mocked(api.requestMicrophone).mockReturnValue(new Promise<void>(resolve => { grant = resolve; }));
+    const starting = voice.start();
+    await vi.waitFor(() => expect(api.requestMicrophone).toHaveBeenCalled());
+    await voice.stop();
+    grant();
+    await starting;
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(voice.active).toBe(false);
+    expect(api.stopRealtime).toHaveBeenCalledOnce();
   });
 
   it("clears queued audio and acknowledges cancellation before interrupting", async () => {

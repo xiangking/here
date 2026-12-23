@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 import sqlite3
 import time
 from pathlib import Path
@@ -8,6 +9,16 @@ from typing import Any
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS desktop_history (
+    seq INTEGER PRIMARY KEY,
+    payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS realtime_receipts (
+    session_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    PRIMARY KEY(session_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS history_metadata (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
@@ -81,12 +92,6 @@ class SessionStore:
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(SCHEMA)
-        # Databases created before character-scoped sessions do not have the
-        # column.  Migrate in place so existing installations keep working.
-        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(sessions)").fetchall()}
-        if "character_name" not in columns:
-            self._conn.execute("ALTER TABLE sessions ADD COLUMN character_name TEXT")
-        self._conn.commit()
 
     def create_session(
         self,
@@ -129,6 +134,81 @@ class SessionStore:
         self.create_session(session_id)
         with self._conn:
             self._append_message_uncommitted(session_id, message)
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def history(self) -> list[dict[str, Any]]:
+        return [json.loads(row[0]) for row in self._conn.execute(
+            "SELECT payload FROM desktop_history ORDER BY seq"
+        )]
+
+    def import_history(self, path: Path, config) -> None:
+        if self._conn.execute("SELECT 1 FROM history_metadata WHERE key='initialized'").fetchone():
+            return
+        items = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+        if not isinstance(items, list):
+            raise ValueError("无法读取已有聊天记录")
+        with self._conn:
+            self._conn.execute("INSERT INTO history_metadata VALUES ('initialized')")
+            for item in items[-500:]:
+                owner = item.get("context_character_name") or item.get("character_name")
+                character = config.get_character_by_name(owner) if owner else None
+                item.setdefault("character_id", getattr(character, "character_id", "unassigned"))
+                self._insert_history(item)
+                if item.get("realtime_session_id") and item.get("realtime_event_id"):
+                    self._conn.execute("INSERT OR IGNORE INTO realtime_receipts VALUES (?,?)",
+                                       (item["realtime_session_id"], item["realtime_event_id"]))
+        if path.is_file():
+            path.rename(path.with_suffix(".json.imported"))
+
+    def _insert_history(self, item: dict[str, Any]) -> None:
+        self._conn.execute("INSERT INTO desktop_history(payload) VALUES (?)",
+                           (json.dumps(item, ensure_ascii=False),))
+        self._conn.execute("DELETE FROM desktop_history WHERE seq <= (SELECT MAX(seq) - 500 FROM desktop_history)")
+
+    def append_history(self, item: dict[str, Any]) -> None:
+        with self._conn:
+            self._insert_history(item)
+
+    def record_exchange(self, session_id: str, owner: str, items: list[dict[str, Any]]) -> None:
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO sessions(id, source, started_at, character_name) VALUES (?, 'realtime_voice', ?, ?)",
+                (session_id, time.time(), owner),
+            )
+            session = self.get_session(session_id)
+            if session["character_name"] != owner or session["source"] != "realtime_voice":
+                raise ValueError("会话归属不匹配")
+            for item in items:
+                inserted = self._conn.execute(
+                    "INSERT OR IGNORE INTO realtime_receipts VALUES (?, ?)", (session_id, item["id"])
+                )
+                if not inserted.rowcount:
+                    continue
+                self._insert_history(item)
+                self._append_message_uncommitted(session_id, {
+                    "role": item["role"], "content": item["text"],
+                    "timestamp": datetime.fromisoformat(item["created_at"]).timestamp(),
+                })
+
+    def truncate_history(self, keep: int, *, since: float | None = None) -> None:
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM desktop_history WHERE seq IN (SELECT seq FROM desktop_history ORDER BY seq LIMIT -1 OFFSET ?)",
+                (keep,),
+            )
+            self._conn.execute(
+                """DELETE FROM messages
+                   WHERE session_id IN (SELECT id FROM sessions WHERE source = 'realtime_voice')
+                     AND (? IS NULL OR timestamp >= ?)""",
+                (since, since),
+            )
+            self._conn.execute(
+                """UPDATE sessions SET message_count = (SELECT COUNT(*) FROM messages WHERE session_id = sessions.id)
+                   WHERE source = 'realtime_voice'"""
+            )
+            self._conn.execute("DELETE FROM sessions WHERE source = 'realtime_voice' AND message_count = 0")
 
     def search_messages(
         self,
@@ -287,7 +367,7 @@ class SessionStore:
                 message.get("tool_call_id"),
                 tool_calls_json,
                 message.get("tool_name") or message.get("name"),
-                time.time(),
+                message.get("timestamp", time.time()),
                 message.get("finish_reason"),
                 message.get("reasoning"),
                 message.get("reasoning_content"),

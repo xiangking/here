@@ -1,6 +1,3 @@
-import requests
-import threading
-import queue
 from infrastructure.paths import get_app_paths
 from services.tts.tts_adapter import (
     EdgeTTSAdapter,
@@ -10,7 +7,6 @@ from services.tts.tts_adapter import (
     OpenAITTSAdapter,
     TTSAdapter,
 )
-from pathlib import Path
 
 class TTSAdapterFactory:
     """
@@ -54,9 +50,8 @@ class TTSAdapterFactory:
 
 #  TTS管理器
 class TTSManager:
-    def __init__(self, character_ui_url="http://localhost:7888/alive", tts_server_url="http://127.0.0.1:9880/"):
+    def __init__(self):
         self.audio_cache_dir = get_app_paths().tts_audio_dir
-        self.character_ui_url = character_ui_url
         self.cache_num = 100
         self.index = 0
 
@@ -64,11 +59,6 @@ class TTSManager:
         # Use the adapter for TTS operations
         self.tts_adapter = None
         self.last_error = ""
-
-        # Work queue for processing speak/sing requests
-        self.task_queue = queue.Queue()
-        self.worker_thread = threading.Thread(target=self._process_queue, daemon=True)
-        self.worker_thread.start()
 
         self.voice_language = "ja"  # Default voice language is Japanese
 
@@ -84,14 +74,11 @@ class TTSManager:
         # Pre-process the text using the provided processor
         if text_processor:
             text = text_processor.remove_parentheses(text)
-            text = text_processor.html_to_plain_qt(text)
+            text = text_processor.html_to_plain_text(text)
             language = text_processor.decide_language(text)
             text = text_processor.replace_names(text)
             if language != self.voice_language:
                 text = text_processor.libre_translate(text, source=language, target=self.voice_language)
-            if self.voice_language == 'ja' and (character_name == "狛枝凪斗" or character_name == "仆役" or character_name == "小狛枝"):
-                text = text_processor.replace_watashi(text)
-        
         # The adapter handles the specifics of the TTS generation
         file_path = self.audio_cache_dir / f"{self.index % self.cache_num}.wav"
         self.index += 1
@@ -110,81 +97,3 @@ class TTSManager:
     def set_language(self, language):
         """Sets the voice language."""
         self.voice_language = language
-
-    def switch_model(self, model_info):
-        """Switches the TTS model via the adapter."""
-        if model_info is None:
-            print("No model info provided, cannot switch model.")
-            return
-        self.tts_adapter.switch_model(model_info)
-
-    # ---------------- Used in the THA mode ------------------------------
-    def _process_queue(self):
-        """Worker thread to process tasks in the queue sequentially."""
-        while True:
-            task = self.task_queue.get()
-            if task is None:  # Termination signal
-                break
-            try:
-                if task['type'] == 'speak':
-                    self._send_audio_to_character(task['file_path'])
-                elif task['type'] == 'sing':
-                    self._send_song_to_character(task['voice_path'], task['music_path'])
-            except Exception as e:
-                print(f"TTS task failed: {e}")
-            finally:
-                self.task_queue.task_done()
-    def queue_speech(self, text, language_processor=None):
-        """Adds text to the TTS queue."""
-        file_path = self.generate_tts(text, language_processor)
-        if file_path:
-            self.task_queue.put({
-                'type': 'speak',
-                'file_path': file_path
-            })
-    
-    def queue_song(self, voice_path, music_path):
-        """Adds a song to the queue."""
-        self.task_queue.put({
-            'type': 'sing',
-            'voice_path': voice_path,
-            'music_path': music_path
-        })
-
-    def _send_audio_to_character(self, file_path):
-        """Sends audio file to the character UI."""
-        params = {
-            "type": "speak",
-            "speech_path": file_path,
-        }
-        try:
-            response = requests.post(self.character_ui_url, json=params)
-            if response.status_code == 200:
-                print(f"Audio sent successfully: {file_path}")
-            else:
-                print(f"Failed to send audio: {response.text}")
-        except Exception as e:
-            print(f"Failed to send audio to character UI: {e}")
-    
-    def _send_song_to_character(self, voice_path, music_path):
-        """Sends a song to the character UI."""
-        params = {
-            "type": "sing",
-            "voice_path": voice_path,
-            "music_path": music_path,
-        }
-        try:
-            response = requests.post(self.character_ui_url, json=params)
-            if response.status_code == 200:
-                print(f"Song sent successfully: {voice_path}, {music_path}")
-            else:
-                print(f"Failed to send song: {response.text}")
-        except Exception as e:
-            print(f"Failed to send song to character UI: {e}")
-
-    def shutdown(self):
-        """Shuts down the queue, worker thread, and TTS server process."""
-        self.task_queue.put(None)
-        self.worker_thread.join()
-        if hasattr(self.tts_adapter, "stop_server"):
-            self.tts_adapter.stop_server()

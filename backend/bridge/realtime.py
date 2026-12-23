@@ -3,8 +3,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from internal_agent.context import memory_slug
-from internal_agent.session_store import SessionStore
+from bridge.history import history_item, history_store
 
 DELIMITER = "\n§\n"
 
@@ -12,7 +11,7 @@ DELIMITER = "\n§\n"
 def _character(self, payload: dict[str, Any]):
     name = str(payload.get("character_name") or self.config.resolve_active_character_name())
     character = self.config.get_character_by_name(name)
-    if character is None:
+    if character is None or (payload.get("character_id") and payload["character_id"] != character.character_id):
         raise ValueError("实时会话的角色不存在。")
     return character
 
@@ -37,11 +36,13 @@ def realtime_context(self, payload: dict[str, Any]) -> dict[str, Any]:
     with self.history_lock:
         documents = _documents(self, character.name)
         recent = [item for item in self._history() if (
-            item.get("context_character_name") == character.name
-            or item.get("character_name") == character.name
+            item["character_id"] == getattr(character, "character_id", character.name)
+            if item.get("character_id") else
+            (item.get("context_character_name") or item.get("character_name")) == character.name
         )][-20:]
     return {
         "character_name": character.name,
+        "character_id": getattr(character, "character_id", character.name),
         "assistant": self.memory.render_character_soul(character) + (
             "\n\n使用自然的口语与用户实时交流，只说实际要说的话。"
             "不要输出角色对话 JSON、立绘标签或动作旁白。"
@@ -96,39 +97,19 @@ def realtime_exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
     messages = payload.get("messages") or []
     if not session_id or len(session_id) > 200 or not isinstance(messages, list):
         raise ValueError("实时会话记录无效。")
-    with self.history_lock:
-        # Deduplicate on the Gateway message id as well as the legacy
-        # session-scoped key so a replayed conversation never creates a second
-        # history row with the same id.
-        seen: set[str] = set()
-        for item in self._history():
-            for key in ("id", "realtime_event_id"):
-                value = str(item.get(key) or "").strip()
-                if value:
-                    seen.add(value)
-        # Realtime exchanges belong to the same session database and character
-        # scope as desktop chats: memory retrieval and the dreamer read
-        # <memory root>/state.db and filter by the normalized character slug.
-        store = SessionStore(self.memory.root)
-        try:
-            store.create_session(session_id, source="realtime_voice", character_name=memory_slug(name))
-            for index, message in enumerate(messages[:100]):
-                role = message.get("role")
-                text = str(message.get("text") or message.get("content") or "").strip()[:16000]
-                if role not in {"user", "assistant"} or not text:
-                    continue
-                message_id = str(message.get("id") or "").strip()[:300]
-                event_id = message_id or f"{session_id}:{index}"
-                if event_id in seen:
-                    continue
-                self._append_history(
-                    role, name if role == "assistant" else "你", text,
-                    id=event_id,
-                    context_character_name=name, voice_mode="realtime",
-                    realtime_event_id=event_id, realtime_session_id=session_id,
-                )
-                store.append_message(session_id, {"role": role, "content": text})
-                seen.add(event_id)
-        finally:
-            store._conn.close()
-    return {"history": self._history()}
+    with history_store(self) as store:
+        items = []
+        for index, message in enumerate(messages[:100]):
+            role = message.get("role")
+            text = str(message.get("text") or message.get("content") or "").strip()[:16000]
+            if role not in {"user", "assistant"} or not text:
+                continue
+            event_id = str(message.get("id") or "").strip()[:300] or f"{session_id}:{index}"
+            items.append(history_item(
+                self, role, name if role == "assistant" else "你", text,
+                id=event_id, context_character_name=name, voice_mode="realtime",
+                realtime_event_id=event_id, realtime_session_id=session_id,
+            ))
+        if items:
+            store.record_exchange(session_id, self.memory.key(name), items)
+        return {"history": store.history()}

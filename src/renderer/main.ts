@@ -1,3 +1,4 @@
+import { settingsDraft, value, checked, numeric, csvValues, parseJson, characterProfileFromSettings, CUSTOM_REALTIME_VOICE } from "./settings-draft";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import "./styles.css";
@@ -16,10 +17,10 @@ import { applyLocale, observeLocale, setLocale } from "./i18n";
 import {
   normalizeThemeColor,
   PauseReasonGate,
-  qtDialogBackground,
-  qtDialogLayout,
-  qtOverlayWidthPx,
-  qtDialogResizeSize,
+  dialogBackground,
+  dialogLayout,
+  overlayWidthPx,
+  dialogResizeSize,
   waitForAudioEnd,
 } from "./ui-behavior";
 import type { DialogResizeEdge } from "./ui-behavior";
@@ -27,7 +28,6 @@ import {
   $,
   $$,
   clone,
-  editableChoiceField,
   esc,
   field,
   pageHeader,
@@ -52,7 +52,13 @@ import {
   spriteStateLabel,
   spriteStateName,
 } from "./settings-html";
-import { realtimeVoiceOptions, realtimeVoiceOverride } from "../shared/realtime-voice-catalog";
+import {
+  DEFAULT_AUDIO_REALTIME_MODEL,
+  OMNI_WORKSPACE_MODEL,
+  OMNI_WORKSPACE_URL_HINT,
+  realtimeVoiceOptions,
+  realtimeVoiceOverride,
+} from "../shared/realtime-voice-catalog";
 
 const api: HereDesktopApi = window.hereDesktop || createMockApi();
 
@@ -85,7 +91,6 @@ let createCharacterStateAssets: Record<string, string[]> = {};
 let selectedCreateMbti = "INFP";
 let lastGeneratedCharacterSetting = "";
 let updatingGeneratedCharacterSetting = false;
-const systemWelcomeGifPath = "assets/system/characters/system_sprite/animations/welcome.gif";
 let dialogResizeSession: {
   pointerId: number;
   edges: ReadonlySet<DialogResizeEdge>;
@@ -96,6 +101,17 @@ let dialogResizeSession: {
 } | null = null;
 let suppressDialogClick = false;
 const realtimeTranscriptBuffers = new Map<string, string>();
+function realtimeVoiceChoices(model: string): Array<[string, string]> {
+  return [
+    ["", "使用默认音色"],
+    ...realtimeVoiceOptions(model).map((option): [string, string] => [option.id, option.label]),
+    [CUSTOM_REALTIME_VOICE, "自定义音色…"],
+  ];
+}
+
+function realtimeServicePlaceholder(model: string): string {
+  return model === OMNI_WORKSPACE_MODEL ? OMNI_WORKSPACE_URL_HINT : "默认 DashScope 服务";
+}
 
 const app = $("#app") as HTMLElement;
 const stage = $("#stage") as HTMLElement;
@@ -121,11 +137,11 @@ const historyDialog = $("#history-dialog") as HTMLDialogElement;
 const lifeDialog = $("#life-dialog") as HTMLDialogElement;
 const createCharacterDialog = $("#create-character-dialog") as HTMLDialogElement;
 const realtimeVoice = new RealtimeVoice(api, handleRealtimeEvent, (phase, message) => {
-  const active = phase !== "stopped";
+  const active = realtimeVoice.microphoneActive;
   $("#mic-button").classList.toggle("is-active", active);
   updateCallControl($("[data-call-toggle='microphone']") as HTMLButtonElement, !active);
   const labels = { connecting: "连接中", listening: "倾听中", idle: "待命", processing: "思考中", speaking: "说话中", stopped: "实时语音" };
-  $("#call-voice-status").textContent = isRealtimeMode() ? labels[phase] : "ASR + TTS";
+  $("#call-voice-status").textContent = isRealtimeMode() ? (!active && phase === "listening" ? "待命" : labels[phase]) : "ASR + TTS";
   setBusy(message || (phase === "connecting" ? "正在连接实时语音" : ""), Boolean(message) || phase === "connecting");
   if (phase === "listening" || phase === "idle" || phase === "stopped") setChatBusy(false);
 });
@@ -193,6 +209,8 @@ function activeCharacter(): BackendCharacter {
     || state.config.characters[0];
 }
 
+let memorySnapshot: DesktopState["memory"];
+
 function renderSettings(): void {
   const { api_config: apiConfig, system_config: system } = state.config;
   const character = activeCharacter();
@@ -203,15 +221,16 @@ function renderSettings(): void {
   const t2iProviders = Object.keys(state.adapter_schemas.t2i || {}).map((key) => [key, adapterLabel("t2i", key)]) as Array<[string, string]>;
   const imageApiUrl = String(apiConfig.t2i_extra_configs["image-api"]?.api_url || apiConfig.t2i_api_url || "");
   const selfieProvider = String(apiConfig.selfie_provider || apiConfig.t2i_provider || "image-api");
-  const realtimeModel = apiConfig.realtime_model || "qwen-audio-3.0-realtime-plus";
+  const realtimeModel = apiConfig.realtime_model || DEFAULT_AUDIO_REALTIME_MODEL;
   const realtimeVoice = realtimeVoiceOverride(realtimeModel, apiConfig.realtime_voice);
+  const customVoice = realtimeVoice !== "" && !realtimeVoiceOptions(realtimeModel).some(option => option.id === realtimeVoice);
 
   $("[data-page='general']").innerHTML = pageHeader("通用", "窗口、显示、语言和桌面音频") + `
     <div class="form-section"><h3>界面</h3><div class="field-grid">
       ${selectField("general-language", "界面语言", system.ui_language, [["zh_CN", "简体中文"], ["en", "English"], ["ja", "日本語"], ["ko", "한국어"]])}
       ${field("general-font-size", "基础字号", system.base_font_size_px, { type: "number", min: 10, max: 60, step: 1 })}
       ${field("general-dialog-width", "对白宽度 %", system.dialog_box_width_pct, { type: "number", min: 0, max: 100, step: 1, placeholder: "0 = 使用主题默认" })}
-      ${field("general-dialog-height", "对白高度 %", system.dialog_box_height_pct, { type: "number", min: 14, max: 70, step: 1 })}
+      ${field("general-dialog-height", "对白高度 %", system.dialog_box_height_pct, { type: "number", min: 0, max: 70, step: 1, placeholder: "0 = 自动" })}
     </div></div>
     <div class="form-section"><h3>桌面窗口</h3>
       ${switchRow("general-pin", "窗口置顶", "保持角色在其他窗口上方", state.window.always_on_top)}
@@ -239,7 +258,6 @@ function renderSettings(): void {
     <div class="form-section"><h3>上下文</h3>
       ${switchRow("agent-stream", "流式响应", "接收模型的流式输出", apiConfig.hermes_streaming)}
       ${switchRow("agent-memory", "角色记忆", "按角色分别保存长期记忆", apiConfig.hermes_use_internal_memory)}
-      ${switchRow("agent-native-memory", "隔离其他应用记忆", "不读取本机其他应用的记忆数据", apiConfig.hermes_disable_native_memory)}
     </div>`;
 
   $("[data-page='tts']").innerHTML = pageHeader("TTS", "语音合成与播放") + `
@@ -265,19 +283,14 @@ function renderSettings(): void {
       ${selectField("voice-realtime-model", "实时模型", realtimeModel, [
         ["qwen-audio-3.0-realtime-plus", "Qwen Audio Realtime Plus"],
         ["qwen-audio-3.0-realtime-flash", "Qwen Audio Realtime Flash"],
-        ["qwen3.8-omni-flash-realtime", "Qwen3.8 Omni Flash Realtime"],
+        [OMNI_WORKSPACE_MODEL, "Qwen3.8 Omni Flash Realtime"],
         ["qwen3.5-omni-flash-realtime", "Qwen3.5 Omni Flash Realtime"],
         ["qwen3.5-omni-plus-realtime", "Qwen3.5 Omni Plus Realtime"],
       ])}
-      ${editableChoiceField(
-        "voice-realtime-voice",
-        "音色",
-        realtimeVoice,
-        realtimeVoiceOptions(realtimeModel, realtimeVoice).map((option) => [option.id, option.label]),
-        "留空使用模型默认音色，或输入自定义 / 复刻音色 ID",
-      )}
-      ${field("voice-realtime-url", "服务地址", apiConfig.realtime_base_url || "", { wide: true, placeholder: "默认 DashScope 服务" })}
-    </div><p class="field-hint">音色列表只包含各个模型的默认值；可直接输入任意自定义或复刻音色 ID，留空则由模型决定。Omni 与 Audio 模型使用不同的音色变量，已按当前模型自动选择。</p></div>`;
+      ${selectField("voice-realtime-voice", "音色", customVoice ? CUSTOM_REALTIME_VOICE : realtimeVoice, realtimeVoiceChoices(realtimeModel))}
+      ${field("voice-realtime-custom-voice", "自定义音色 ID", customVoice ? realtimeVoice : "", { wide: true, extraClass: customVoice ? "" : "is-hidden" })}
+      ${field("voice-realtime-url", "服务地址", apiConfig.realtime_base_url || "", { wide: true, placeholder: realtimeServicePlaceholder(realtimeModel) })}
+    </div></div>`;
 
   $("[data-page='asr']").innerHTML = pageHeader("ASR", "麦克风语音识别") + `
     <div class="form-section"><h3>语音识别</h3><div class="field-grid">
@@ -333,6 +346,7 @@ function renderSettings(): void {
 
   $("[data-page='platforms']").innerHTML = renderPlatformSettings(state);
   renderCharacterPages(character);
+  memorySnapshot = clone(state.memory);
   $("[data-page='memory']").innerHTML = renderMemorySettings(state);
   $("[data-page='storage']").innerHTML = renderStorageSettings(state);
   document.querySelector<HTMLElement>("[data-page='companion']")!.innerHTML = pageHeader("同桌模式", "让 here 陪你工作，并逐渐理解你的工作节奏") + `
@@ -347,54 +361,6 @@ function renderSettings(): void {
   showSettingsPage(activeSettingsTab);
   refreshIcons();
   applyLocale(settingsDialog);
-}
-
-function characterProfileFromSettings(existing: Record<string, unknown>): Record<string, unknown> {
-  const profile = clone(profileMap(existing));
-  profile.identity = {
-    ...profileMap(profile.identity),
-    age: Math.max(18, numeric("character-profile-age", 22)),
-    birthday: value("character-profile-birthday"),
-    gender: value("character-profile-gender"),
-    occupation: value("character-profile-occupation"),
-    life_status: value("character-profile-life-status"),
-    relationship_to_user: value("character-profile-relationship"),
-    first_person: value("character-profile-first-person"),
-    user_address: value("character-profile-user-address"),
-  };
-  profile.personality = {
-    ...profileMap(profile.personality),
-    mbti: value("character-profile-mbti") || "INFP",
-    mbti_style: value("character-profile-mbti-style"),
-    custom_traits: csvValues(value("character-profile-traits")),
-    flaws: csvValues(value("character-profile-flaws")),
-    contrast: value("character-profile-contrast"),
-  };
-  profile.speech = {
-    ...profileMap(profile.speech),
-    tone: csvValues(value("character-profile-tone")),
-    reply_length: value("character-profile-reply-length"),
-    catchphrases: csvValues(value("character-profile-catchphrases")),
-  };
-  profile.relationship = {
-    ...profileMap(profile.relationship),
-    stage: value("character-profile-stage"),
-    trust_triggers: csvValues(value("character-profile-trust")),
-    sadness_triggers: csvValues(value("character-profile-sadness")),
-  };
-  profile.preferences = {
-    ...profileMap(profile.preferences),
-    likes: csvValues(value("character-profile-likes")),
-    dislikes: csvValues(value("character-profile-dislikes")),
-    hobbies: csvValues(value("character-profile-hobbies")),
-  };
-  profile.boundaries = {
-    ...profileMap(profile.boundaries),
-    adult: true,
-    intimacy_level: value("character-profile-boundary"),
-    notes: value("character-profile-boundary-notes"),
-  };
-  return profile;
 }
 
 function renderCharacterPages(character = activeCharacter()): void {
@@ -513,22 +479,20 @@ function bindDynamicSettings(): void {
     setSettingsSectionVisible("#voice-realtime-settings", mode === "realtime");
   }));
   const realtimeModelSelect = document.querySelector<HTMLSelectElement>("#voice-realtime-model");
-  const realtimeVoiceInput = document.querySelector<HTMLInputElement>("#voice-realtime-voice");
-  let previousRealtimeModel = realtimeModelSelect?.value || "";
+  const realtimeVoiceSelect = document.querySelector<HTMLSelectElement>("#voice-realtime-voice");
+  const customVoiceField = document.querySelector("#voice-realtime-custom-voice")?.closest("label");
+  realtimeVoiceSelect?.addEventListener("change", () => {
+    customVoiceField?.classList.toggle("is-hidden", realtimeVoiceSelect.value !== CUSTOM_REALTIME_VOICE);
+  });
   realtimeModelSelect?.addEventListener("change", () => {
-    if (!realtimeVoiceInput) return;
-    const currentVoice = realtimeVoiceInput.value.trim();
-    const options = realtimeVoiceOptions(realtimeModelSelect.value, currentVoice);
-    const list = document.querySelector<HTMLDataListElement>("#voice-realtime-voice-choices");
-    if (list) {
-      list.innerHTML = options.map((option) => `<option value="${esc(option.id)}">${esc(option.label)}</option>`).join("");
-    }
-    // Replace the previous model's default with the new one, but never discard
-    // a custom/cloned voice or an intentionally empty value.
-    const previousDefault = realtimeVoiceOptions(previousRealtimeModel, "", false)[0]?.id || "";
-    const nextDefault = realtimeVoiceOptions(realtimeModelSelect.value, "", false)[0]?.id || "";
-    if (currentVoice && currentVoice === previousDefault) realtimeVoiceInput.value = nextDefault;
-    previousRealtimeModel = realtimeModelSelect.value;
+    if (!realtimeVoiceSelect) return;
+    const currentVoice = realtimeVoiceSelect.value;
+    const options = realtimeVoiceChoices(realtimeModelSelect.value);
+    realtimeVoiceSelect.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+    realtimeVoiceSelect.value = options.some(([id]) => id === currentVoice) ? currentVoice : "";
+    customVoiceField?.classList.toggle("is-hidden", realtimeVoiceSelect.value !== CUSTOM_REALTIME_VOICE);
+    const address = document.querySelector<HTMLInputElement>("#voice-realtime-url");
+    if (address) address.placeholder = realtimeServicePlaceholder(realtimeModelSelect.value);
   });
   const ttsSelect = document.querySelector<HTMLSelectElement>("#voice-tts-provider");
   ttsSelect?.addEventListener("change", () => {
@@ -604,7 +568,6 @@ function bindDynamicSettings(): void {
   });
   bindCharacterSettings();
   document.querySelectorAll<HTMLElement>(".settings-page:not([data-page='character']):not([data-page='sprites']) [data-file-picker]").forEach((button) => button.addEventListener("click", choosePathForField));
-  document.querySelector("#import-legacy")?.addEventListener("click", importLegacy);
   document.querySelector("#wechat-login")?.addEventListener("click", startWechatLogin);
   document.querySelector("#wechat-refresh")?.addEventListener("click", refreshWechatStatus);
   document.querySelector("#telegram-discover")?.addEventListener("click", discoverTelegramChat);
@@ -827,187 +790,19 @@ async function deleteCharacterSprite(event: Event): Promise<void> {
   }
 }
 
-function value(id: string): string {
-  return (document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`#${id}`)?.value || "").trim();
-}
-function checked(id: string): boolean {
-  return Boolean(document.querySelector<HTMLInputElement>(`#${id}`)?.checked);
-}
-function numeric(id: string, fallback: number): number {
-  const parsed = Number(value(id));
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-function parseJson<T>(id: string, fallback: T): T {
-  const raw = value(id);
-  if (!raw) return fallback;
-  try { return JSON.parse(raw) as T; }
-  catch { throw new Error(`${document.querySelector(`label:has(#${id}) span`)?.textContent || id} 不是有效 JSON。`); }
-}
-
-function collectSchema(
-  kind: "tts" | "asr" | "t2i",
-  provider: string,
-  existing: Record<string, unknown>,
-  idPrefix: string = kind,
-): Record<string, unknown> {
-  const output = { ...existing };
-  const schema = state.adapter_schemas[kind]?.[provider] || {};
-  for (const [key, config] of Object.entries(schema)) {
-    const element = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#extra-${idPrefix}-${CSS.escape(key)}`);
-    if (!element) continue;
-    const type = String((config as Record<string, unknown>).type || "str");
-    output[key] = element instanceof HTMLInputElement && element.type === "checkbox"
-      ? element.checked
-      : ["int", "float", "number"].includes(type) ? Number(element.value) : element.value;
-  }
-  return output;
-}
-
 async function saveSettings(): Promise<void> {
   const status = $("#settings-status") as HTMLElement;
   status.textContent = "正在保存…";
   try {
     commitSpriteDrafts();
-    const apiConfig = clone(state.config.api_config);
-    const system = clone(state.config.system_config);
-    const characters = clone(state.config.characters);
-    const originalCharacterName = activeCharacter().name;
-    apiConfig.realtime_api_key = value("voice-realtime-key");
-    apiConfig.realtime_model = value("voice-realtime-model");
-    apiConfig.realtime_voice = value("voice-realtime-voice");
-    apiConfig.realtime_base_url = value("voice-realtime-url");
-    system.voice_mode = value("voice-mode") === "realtime" ? "realtime" : "classic";
-    apiConfig.agent_backend = value("agent-backend");
-    apiConfig.internal_agent_provider = value("agent-provider");
-    apiConfig.internal_agent_model = value("agent-model");
-    apiConfig.internal_agent_base_url = value("agent-base-url");
-    apiConfig.internal_agent_api_key = value("agent-api-key");
-    apiConfig.hermes_streaming = checked("agent-stream");
-    apiConfig.hermes_use_internal_memory = checked("agent-memory");
-    apiConfig.hermes_disable_native_memory = checked("agent-native-memory");
-    apiConfig.tts_provider = value("voice-tts-provider");
-    apiConfig.tts_speed = numeric("voice-tts-speed", apiConfig.tts_speed);
-    apiConfig.tts_split_enabled = checked("voice-split");
-    apiConfig.tts_max_sentence_length = numeric("voice-split-length", apiConfig.tts_max_sentence_length);
-    apiConfig.t2i_provider = value("image-provider");
-    if (apiConfig.t2i_provider === "image-api" && value("image-api-url")) {
-      apiConfig.t2i_api_url = value("image-api-url");
-    }
-    const selfieProviderSelection = value("image-selfie-provider");
-    const selfieProvider = selfieProviderSelection || apiConfig.t2i_provider || "image-api";
-    apiConfig.selfie_provider = selfieProviderSelection;
-    apiConfig.selfie_extra_configs = parseJson("image-selfie-extra", {});
-    apiConfig.selfie_extra_configs.width = numeric("image-selfie-width", Number(apiConfig.selfie_extra_configs.width) || 1024);
-    apiConfig.selfie_extra_configs.height = numeric("image-selfie-height", Number(apiConfig.selfie_extra_configs.height) || 1024);
-    apiConfig.tts_extra_configs[apiConfig.tts_provider] = collectSchema("tts", apiConfig.tts_provider, apiConfig.tts_extra_configs[apiConfig.tts_provider] || {});
-    system.asr_provider = value("voice-asr-provider").replaceAll("_", "-");
-    apiConfig.asr_extra_configs[value("voice-asr-provider")] = collectSchema("asr", value("voice-asr-provider"), apiConfig.asr_extra_configs[value("voice-asr-provider")] || {});
-    apiConfig.t2i_extra_configs[apiConfig.t2i_provider] = collectSchema("t2i", apiConfig.t2i_provider, apiConfig.t2i_extra_configs[apiConfig.t2i_provider] || {});
-    apiConfig.t2i_extra_configs[selfieProvider] = collectSchema(
-      "t2i",
-      selfieProvider,
-      apiConfig.t2i_extra_configs[selfieProvider] || {},
-      "selfie-t2i",
-    );
-    if (apiConfig.t2i_provider === "image-api") {
-      apiConfig.t2i_extra_configs["image-api"] = {
-        ...apiConfig.t2i_extra_configs["image-api"],
-        api_url: apiConfig.t2i_api_url,
-      };
-    }
-
-    system.ui_language = value("general-language");
-    system.base_font_size_px = numeric("general-font-size", system.base_font_size_px);
-    system.dialog_box_width_pct = numeric("general-dialog-width", system.dialog_box_width_pct);
-    system.dialog_box_height_pct = numeric("general-dialog-height", system.dialog_box_height_pct);
-    system.dialog_box_collapsed = !checked("general-dialog");
-    system.process_hint_collapsed = !checked("general-process");
-    system.input_bar_collapsed = !checked("general-input");
-    system.background_path = value("general-background");
-    system.bgm_path = value("general-bgm");
-    system.music_volumn = numeric("general-volume", system.music_volumn);
-    system.theme_color = value("general-theme");
-    system.chat_ui_theme_path = value("general-chat-theme-path");
-    system.voice_language = value("voice-language");
-    system.asr_language = value("voice-asr-language");
-    system.asr_whisper_model_size = value("voice-whisper-model");
-    system.asr_whisper_device = value("voice-whisper-device");
-    system.asr_whisper_compute_type = value("voice-whisper-compute");
-    system.sprite_realtime_enabled = checked("image-realtime");
-    system.sprite_realtime_prompt_template = value("image-realtime-template");
-    system.sprite_realtime_cache_dir = value("image-cache-dir");
-    system.proactive_contact_enabled = checked("proactive-enabled");
-    system.screen_context_enabled = checked("screen-context-enabled");
-    system.screen_context_interval_seconds = numeric("screen-context-interval", Number(system.screen_context_interval_seconds) || 300);
-    system.screen_context_display_ids = csvValues(value("screen-context-display-ids"));
-    system.proactive_photo_enabled = checked("proactive-photo");
-    system.proactive_photo_daily_limit = numeric("proactive-photo-limit", system.proactive_photo_daily_limit);
-    system.external_delivery_enabled = checked("proactive-external");
-    system.external_delivery_requires_confirmation = checked("proactive-confirm");
-    system.external_delivery_audio_enabled = checked("proactive-audio");
-    system.external_delivery_channel = value("proactive-channel");
-    system.external_delivery_daily_limit = numeric("proactive-limit", system.external_delivery_daily_limit);
-    system.external_delivery_quiet_hours = value("proactive-quiet");
-    system.chat_delivery_channel = value("proactive-chat-channel");
-    system.active_character_name = state.active_character_name;
-
-    const index = characters.findIndex((item) => item.name === activeCharacter().name);
-    if (index >= 0 && document.querySelector("#character-name")) {
-      characters[index] = {
-        ...characters[index],
-        name: value("character-name"),
-        color: value("character-color"),
-        sprite_prefix: value("character-prefix"),
-        sprite_scale: numeric("character-scale", characters[index].sprite_scale),
-        speech_speed: numeric("character-speed", characters[index].speech_speed),
-        speech_volume: numeric("character-volume", characters[index].speech_volume),
-        visual_reference_image: value("character-reference"),
-        visual_identity: value("character-visual"),
-        character_setting: value("character-setting"),
-        emotion_tags: value("character-emotions"),
-        character_profile: document.querySelector("#character-profile-age")
-          ? characterProfileFromSettings(characters[index].character_profile)
-          : parseJson("character-profile", characters[index].character_profile),
-        pronunciation_map: parseJson("character-pronunciation", characters[index].pronunciation_map),
-      };
-      if (state.active_character_name !== characters[index].name) system.active_character_name = characters[index].name;
-    }
-
-    const messaging: Record<string, Record<string, unknown>> = clone(state.messaging || {});
-    for (const platform of ["telegram", "discord", "wechat", "feishu", "whatsapp"]) {
-      const current = messaging[platform] || {};
-      current.enabled = checked(`platform-${platform}-enabled`);
-      document.querySelectorAll<HTMLInputElement>(`[id^='platform-${platform}-']:not([type='checkbox'])`).forEach((input) => {
-        current[input.id.slice(`platform-${platform}-`.length)] = input.value;
-      });
-      if (platform === "wechat") current.require_context_token = checked("platform-wechat-require_context_token");
-      messaging[platform] = current;
-    }
-
-    const pinChanged = checked("general-pin") !== state.window.always_on_top;
-    const savedCharacterName = characters[index]?.name || originalCharacterName;
+    const { config, pinChanged } = settingsDraft(state, memorySnapshot);
     if (realtimeVoice.active) await stopRealtimeVoice();
-    if (asrRunning && system.voice_mode === "realtime") {
+    if (asrRunning && config.system_config.voice_mode === "realtime") {
       await api.backendCall("stop_asr"); setAsrUiRunning(false);
     }
     clearClassicAudio();
-    state = await api.saveConfig({
-      api_config: apiConfig,
-      system_config: system,
-      characters,
-      character_rename: { old_name: originalCharacterName, new_name: savedCharacterName },
-    });
-    await api.backendCall("save_messaging", messaging, 60_000);
-    const memoryEntries = value("memory-character").split(/\n---\n/).map((item) => item.trim()).filter(Boolean);
-    const userEntries = value("memory-user").split(/\n---\n/).map((item) => item.trim()).filter(Boolean);
-    await api.backendCall("update_memory", { character_name: state.active_character_name, kind: "character", entries: memoryEntries });
-    state.memory = await api.backendCall("update_memory", { character_name: state.active_character_name, kind: "user", entries: userEntries });
-    await api.backendCall("save_storage", {
-      character_memory_dir: value("storage-memory"),
-      character_assets_dir: value("storage-assets"),
-      copy_memory: checked("storage-copy-memory"),
-      copy_assets: checked("storage-copy-assets"),
-    }, 60_000);
+    state = await api.saveConfig(config);
+    memorySnapshot = clone(state.memory);
     if (pinChanged) state.window.always_on_top = await api.windowAction("toggle-pin");
     status.textContent = "已保存";
     await applyState();
@@ -1035,10 +830,6 @@ const mbtiDescriptions: Record<string, string> = {
   ESTP: "行动派、爽快、会制造现场感。",
   ESFP: "开朗、热情、爱分享，情绪感染力强。",
 };
-
-function csvValues(text: string): string[] {
-  return text.split(/[,，、\n]+/).map((item) => item.trim()).filter(Boolean);
-}
 
 function createCharacterProfile(): Record<string, unknown> {
   return {
@@ -1295,20 +1086,6 @@ async function uploadCharacterSprites(): Promise<void> {
   }
 }
 
-async function importLegacy(): Promise<void> {
-  const status = $("#settings-status");
-  try {
-    const report = await api.importLegacy();
-    if (!report) return;
-    state = await api.getState();
-    status.textContent = `已导入 ${report.charactersImported} 个角色`;
-    renderSettings();
-    await applyState();
-  } catch (error) {
-    status.textContent = error instanceof Error ? error.message : String(error);
-  }
-}
-
 async function importCodexPet(path = ""): Promise<void> {
   setBusy("正在导入 Codex Pet…", true);
   try {
@@ -1398,11 +1175,12 @@ async function applyState(): Promise<void> {
     document.documentElement.style.setProperty("--accent", theme);
     document.documentElement.style.setProperty(
       "--dialog-theme",
-      qtDialogBackground(String(system.theme_color || "")) || theme,
+      dialogBackground(String(system.theme_color || "")) || theme,
     );
   }
   $("#title-character").textContent = state.active_character_name;
   $("#call-character").textContent = state.active_character_name;
+  ($("#attach-button") as HTMLButtonElement).disabled = isRealtimeMode();
   if (!realtimeVoice.active) $("#call-voice-status").textContent = isRealtimeMode() ? "实时语音" : "ASR + TTS";
   $("#backend-name").textContent = state.selected_backend;
   dialogName.textContent = state.active_character_name;
@@ -1443,7 +1221,7 @@ function applyDialogLayout(): void {
     "--dialog-width",
     callLayout
       ? `${configuredDialogWidth}%`
-      : `${qtOverlayWidthPx(stageRect.width, configuredDialogWidth)}px`,
+      : `${overlayWidthPx(stageRect.width, configuredDialogWidth)}px`,
   );
   if (callLayout) {
     // The call footer is painted inside the stage. Keep it out of the
@@ -1458,12 +1236,7 @@ function applyDialogLayout(): void {
     const maxHeight = Math.max(minHeight, Math.min(260, availableHeight * 0.55));
     const configuredHeight = Number(state.config.system_config.dialog_box_height_pct || 0);
     const contentHeight = Math.max(minHeight, dialogText.scrollHeight + 30);
-    // 45% is the legacy seeded value (81% width / 45% height). In the
-    // call-style surface it produced a mostly empty bubble for short replies;
-    // preserve non-default values for explicit settings and drag-resize, but
-    // let the seeded value follow the actual text height.
-    const usesLegacyDefaultDialogHeight = configuredDialogWidth === 81 && configuredHeight === 45;
-    const requestedHeight = configuredHeight > 0 && !usesLegacyDefaultDialogHeight
+    const requestedHeight = configuredHeight > 0
       ? availableHeight * Math.max(14, Math.min(70, configuredHeight)) / 100
       : contentHeight;
     const dialogHeight = Math.round(Math.max(minHeight, Math.min(maxHeight, requestedHeight)));
@@ -1503,7 +1276,7 @@ function applyDialogLayout(): void {
     + Number.parseFloat(panelStyle.borderTopWidth)
     + Number.parseFloat(panelStyle.borderBottomWidth);
   const contentHeight = dialogText.scrollHeight + panelChromeHeight;
-  const layout = qtDialogLayout(
+  const layout = dialogLayout(
     stageRect.height,
     composerHeight,
     10,
@@ -1590,7 +1363,7 @@ function applyDialogResize(event: PointerEvent): void {
     minHeight: Math.min(58, availableHeight),
     maxHeight: Math.max(Math.min(58, availableHeight), Math.min(260, availableHeight * 0.7)),
   };
-  const size = qtDialogResizeSize(
+  const size = dialogResizeSize(
     session.startWidth,
     session.startHeight,
     event.clientX - session.startX,
@@ -1821,10 +1594,9 @@ async function playSystemWelcomeAnimation(): Promise<void> {
   });
   const welcomeSprite = resolved.sprites.find((item) => item.state_name === "welcome");
   if (!welcomeSprite?.path) return;
-  const gifPath = welcomeSprite.path.replace(/\/animations\/welcome\/frame_001\.png$/i, "/animations/welcome.gif");
   const token = ++spriteLoadToken;
   currentEmotion = "welcome";
-  await renderSingleSprite(gifPath || systemWelcomeGifPath, Number(resolved.scale || activeCharacter().sprite_scale || 0.3), token);
+  await renderSingleSprite(welcomeSprite.path, Number(resolved.scale || activeCharacter().sprite_scale || 0.3), token);
   if (token !== spriteLoadToken) return;
   window.setTimeout(() => {
     if (token !== spriteLoadToken || state.active_character_name !== "here_system") return;
@@ -1904,6 +1676,7 @@ async function refreshCodexPetCandidates(): Promise<void> {
 async function selectCharacter(name: string): Promise<void> {
   characterMenu.classList.add("is-hidden");
   if (realtimeVoice.active) await stopRealtimeVoice();
+  clearClassicAudio();
   state = await api.setActiveCharacter(name);
   currentEmotion = "neutral";
   dialogName.textContent = name;
@@ -2081,15 +1854,30 @@ function renderAttachments(): void {
   refreshIcons();
 }
 
+function rejectRealtimeImages(): boolean {
+  if (!isRealtimeMode()) return false;
+  setBusy("实时语音不支持图片，请切换到 ASR + TTS 模式。", true);
+  return true;
+}
+
 async function sendMessage(): Promise<void> {
+  try {
+    await sendCurrentMessage();
+  } catch (error) {
+    setBusy(error instanceof Error ? error.message : String(error), true);
+  }
+}
+
+async function sendCurrentMessage(): Promise<void> {
   if (isRealtimeMode()) {
     if (chatBusy) { realtimeVoice.interrupt(); setChatBusy(false); return; }
     const text = messageInput.value.trim();
     if (!text && !attachments.length) return;
-    if (attachments.length) throw new Error("当前实时语音模型只接受文字和音频。图片聊天请切换到 ASR + TTS 模式。");
+    if (attachments.length && rejectRealtimeImages()) return;
     if (!realtimeVoice.active) {
       clearClassicAudio(); realtimeVoice.setOutputEnabled(audioEnabled);
-      await realtimeVoice.start();
+      await realtimeVoice.start(false);
+      if (!realtimeVoice.active) return;
     }
     realtimeVoice.sendText(text);
     messageInput.value = ""; resizeMessageInput(); setChatBusy(true);
@@ -2114,7 +1902,7 @@ async function sendMessage(): Promise<void> {
   messageInput.value = "";
   resizeMessageInput();
   state.history.push({
-    id: crypto.randomUUID(), role: "user", character_name: "你", text: text || "[图片]",
+    id: requestId, role: "user", character_name: "你", text: text || "[图片]",
     created_at: new Date().toISOString(), request_id: requestId, attachmentNames: outgoing.map((item) => item.name),
   } as BackendHistoryItem & { attachmentNames: string[] });
   dialogName.textContent = state.active_character_name;
@@ -2142,7 +1930,8 @@ function setChatBusy(busy: boolean): void {
 function handleBackendEvent(message: BackendEvent): void {
   const payload = message.payload as Record<string, unknown>;
   if (message.event === "realtime_stopped") {
-    if (realtimeVoice.active) void realtimeVoice.stop().catch(error => setBusy(String(error.message), true));
+    realtimeTranscriptBuffers.clear();
+    if (realtimeVoice.active) void realtimeVoice.stop(false).catch(error => setBusy(String(error.message), true));
     return;
   }
   if (message.event === "realtime_error") { setBusy(String(payload.message), true); return; }
@@ -2178,6 +1967,7 @@ function handleBackendEvent(message: BackendEvent): void {
     chatResponseDone = true;
     maybeResumeAsrAfterReply();
   } else if (message.event === "audio") {
+    if (payload.character_name && payload.character_name !== state.active_character_name) return;
     if (audioEnabled && payload.path) {
       audioQueue.push(String(payload.path));
       void drainAudioQueue();
@@ -2210,8 +2000,16 @@ function handleBackendEvent(message: BackendEvent): void {
   } else if (message.event === "asr_state") {
     setAsrUiRunning(Boolean(payload.running));
   } else if (message.event === "character") {
-    state.active_character_name = String(payload.name || state.active_character_name);
-    void applyState().then(playSystemWelcomeAnimation);
+    clearClassicAudio();
+    const name = String(payload.name || state.active_character_name);
+    state.active_character_name = name;
+    // A character event can precede the response that supplies the new roster.
+    void api.getState().then(async (fresh) => {
+      if (state.active_character_name !== name || fresh.active_character_name !== name) return;
+      state = fresh;
+      await applyState();
+      await playSystemWelcomeAnimation();
+    }).catch(error => setBusy(String(error.message), true));
   } else if (message.event === "history_reverted") {
     const history = Array.isArray(payload.history) ? payload.history as unknown as BackendHistoryItem[] : [];
     state.history = history;
@@ -2319,7 +2117,8 @@ function renderLife(): void {
 async function toggleAsr(): Promise<void> {
   if (isRealtimeMode()) {
     try {
-      if (realtimeVoice.active) await stopRealtimeVoice();
+      if (realtimeVoice.microphoneActive) await stopRealtimeVoice();
+      else if (realtimeVoice.active) await realtimeVoice.enableMicrophone();
       else {
         clearClassicAudio();
         if (asrRunning) { await api.backendCall("stop_asr"); setAsrUiRunning(false); }
@@ -2428,7 +2227,7 @@ function wireEvents(): void {
       return;
     }
     if (kind === "microphone") {
-      void toggleAsr().then(() => updateCallControl(control, isRealtimeMode() ? !realtimeVoice.active : !asrRunning));
+      void toggleAsr().then(() => updateCallControl(control, isRealtimeMode() ? !realtimeVoice.microphoneActive : !asrRunning));
       return;
     }
     const isOff = !control.classList.contains("is-off");
@@ -2508,6 +2307,7 @@ function wireEvents(): void {
     const files = Array.from(event.clipboardData?.files || []);
     if (!files.some((file) => file.type.startsWith("image/"))) return;
     event.preventDefault();
+    if (rejectRealtimeImages()) return;
     void attachmentsFromFiles(files).then((items) => {
       attachments.push(...items);
       renderAttachments();
@@ -2526,6 +2326,7 @@ function wireEvents(): void {
     const files = Array.from(event.dataTransfer?.files || []);
     if (!files.some((file) => file.type.startsWith("image/"))) return;
     event.preventDefault();
+    if (rejectRealtimeImages()) return;
     void attachmentsFromFiles(files).then((items) => {
       attachments.push(...items);
       renderAttachments();
@@ -2560,9 +2361,7 @@ function wireEvents(): void {
       suppressDialogClick = false;
       return;
     }
-    // Qt's dialog label click only skips typing/audio. Collapsing is an
-    // explicit action (the chevron or context menu), so a normal click must
-    // leave the conversation visible.
+    // Only explicit collapse actions should hide the conversation.
     completeDialogTyping?.();
     currentAudio?.pause();
     finishCurrentAudio?.();

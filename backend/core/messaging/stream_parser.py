@@ -12,8 +12,7 @@ class AgentResponseStreamParser:
     消费文本 chunk，在缓冲区中查找完整的 `{...}` JSON 片段，解析为对话消息。
     与流式/非流式（单 chunk）均可复用；完整原文保存在 accumulated_text 供写入历史。
 
-    feed 为生成器：每成功解析一个对象就 yield 一次，便于立刻写入 tts_queue（与在 worker 里
-    边解析边 put 的时序一致；同一 chunk 内多个 JSON 也会在解析第一个后先交付下游）。
+    每解析出一个完整的 JSON 对象就立即交给调用方。
     """
 
     def __init__(self) -> None:
@@ -163,18 +162,6 @@ class AgentResponseStreamParser:
         match = re.search(pattern, raw_object, flags=re.DOTALL)
         if not match:
             return None
-        return self._decode_jsonish_string(match.group(1))
-
-    def _extract_json_string_until_next_field(
-        self, raw_object: str, field_name: str, next_field_name: str
-    ) -> str | None:
-        pattern = (
-            rf'"{re.escape(field_name)}"\s*:\s*"(.*?)"'
-            rf'\s*,\s*"{re.escape(next_field_name)}"\s*:'
-        )
-        match = re.search(pattern, raw_object, flags=re.DOTALL)
-        if not match:
-            return self._extract_json_string_field(raw_object, field_name)
         return self._decode_jsonish_string(match.group(1))
 
     def _extract_json_string_until_next_known_field(

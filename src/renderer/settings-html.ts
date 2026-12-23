@@ -411,7 +411,7 @@ export function renderMemorySettings(state: DesktopState): string {
 }
 
 export function renderStorageSettings(state: DesktopState): string {
-  return pageHeader("存储", "角色资产、长期记忆与旧版数据导入") + `
+  return pageHeader("存储", "角色资产与长期记忆") + `
     <div class="form-section"><h3>位置</h3><div class="field-grid">
       ${pathField("storage-memory", "角色记忆目录", state.storage?.character_memory_dir || "", "directory", true, "使用默认记忆目录")}
       ${pathField("storage-assets", "角色资产目录", state.storage?.character_assets_dir || "", "directory", true, "使用默认角色资产目录")}
@@ -419,8 +419,5 @@ export function renderStorageSettings(state: DesktopState): string {
     </div>
       ${switchRow("storage-copy-memory", "保存时复制现有角色记忆到新目录", "", true)}
       ${switchRow("storage-copy-assets", "保存时复制现有角色动画素材到新目录，并更新角色配置里的素材路径", "", true)}
-    </div>
-    <div class="form-section"><h3>旧版 here</h3><div class="inline-actions">
-      <button id="import-legacy" class="text-button" type="button"><i data-lucide="import"></i><span>导入旧版数据</span></button>
-    </div></div>`;
+    </div>`;
 }

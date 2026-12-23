@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from infrastructure.paths import get_app_paths
-from typing import Any
+from typing import Any, Callable
 
 from internal_agent.emotion_tags import (
     filter_emotion_tags_for_character,
@@ -52,13 +52,14 @@ _ENTRY_DELIMITER = "\n§\n"
 
 
 class AgentMemoryStore:
-    def __init__(self, root: str | Path | None = None) -> None:
+    def __init__(self, root: str | Path | None = None, *, key: Callable[[str], str] = memory_slug) -> None:
+        self.key = key
         self.root = Path(root) if root is not None else get_app_paths().memory_dir
         self.agents_dir = self.root / "agents"
         self.sessions_dir = self.root / "sessions"
 
     def agent_home(self, character_name: str) -> Path:
-        return self.agents_dir / memory_slug(character_name)
+        return self.agents_dir / self.key(character_name)
 
     def character_path(self, character_name: str) -> Path:
         return self.agent_home(character_name) / "memories" / "MEMORY.md"

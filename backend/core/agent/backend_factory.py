@@ -18,18 +18,7 @@ DEFAULT_AGENT_BACKEND = AUTO_AGENT_BACKEND
 
 def normalize_agent_backend(value: str | None) -> str:
     key = str(value or "").strip().lower().replace("_", "-")
-    aliases = {
-        "": DEFAULT_AGENT_BACKEND,
-        "hermes": HERMES_AGENT_BACKEND,
-        "hermes-agent": HERMES_AGENT_BACKEND,
-        "local-hermes": HERMES_AGENT_BACKEND,
-        "internal": INTERNAL_AGENT_BACKEND,
-        "internal-agent": INTERNAL_AGENT_BACKEND,
-        "core": INTERNAL_AGENT_BACKEND,
-        "internal": INTERNAL_AGENT_BACKEND,
-        "auto": AUTO_AGENT_BACKEND,
-    }
-    return aliases.get(key, key)
+    return key or DEFAULT_AGENT_BACKEND
 
 
 def hermes_agent_available() -> bool:

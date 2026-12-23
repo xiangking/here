@@ -4,19 +4,19 @@ export function normalizeThemeColor(value: string): string | null {
   if (rgba) {
     const alphaValue = rgba[4] === undefined ? 1 : Number(rgba[4]);
     if (![rgba[1], rgba[2], rgba[3], alphaValue].every((item) => Number.isFinite(Number(item)))) return null;
-    const alpha = Math.max(0, Math.min(1, alphaValue > 1 ? alphaValue / 255 : alphaValue));
+    const alpha = Math.max(0, Math.min(1, alphaValue));
     return `rgba(${rgba[1]}, ${rgba[2]}, ${rgba[3]}, ${alpha})`;
   }
   return /^#[\da-f]{3,8}$/i.test(theme) ? theme : null;
 }
 
-export function qtDialogBackground(themeColor: string): string | null {
+export function dialogBackground(themeColor: string): string | null {
   const top = normalizeThemeColor(themeColor);
   if (!top) return null;
-  return `linear-gradient(180deg, ${top} 0%, rgba(50, 50, 50, 0.39215686274509803) 100%)`;
+  return `linear-gradient(180deg, ${top} 0%, rgba(50, 50, 50, 0.3922) 100%)`;
 }
 
-export function qtOverlayWidthPx(containerWidth: number, percentage: number): number {
+export function overlayWidthPx(containerWidth: number, percentage: number): number {
   const width = Math.max(1, containerWidth);
   const available = Math.max(1, width - 32);
   const configured = width * Math.max(30, Math.min(100, percentage)) / 100;
@@ -24,7 +24,7 @@ export function qtOverlayWidthPx(containerWidth: number, percentage: number): nu
   return Math.round(Math.min(available, Math.max(compactMinimum, configured)));
 }
 
-export interface QtDialogLayout {
+export interface DialogLayout {
   dialogTop: number;
   dialogHeight: number;
   composerTop: number;
@@ -40,7 +40,7 @@ export interface DialogResizeBounds {
 }
 
 /** Calculate a clamped size while preserving the edge being dragged. */
-export function qtDialogResizeSize(
+export function dialogResizeSize(
   startWidth: number,
   startHeight: number,
   deltaX: number,
@@ -60,7 +60,7 @@ export function qtDialogResizeSize(
   };
 }
 
-export function qtDialogLayout(
+export function dialogLayout(
   stageHeight: number,
   composerHeight: number,
   composerBottomInset: number,
@@ -68,7 +68,7 @@ export function qtDialogLayout(
   spriteHeight: number,
   contentHeight: number,
   preferredHeightPct = 0,
-): QtDialogLayout {
+): DialogLayout {
   const safeStageHeight = Math.max(1, stageHeight);
   const safeComposerHeight = Math.max(0, composerHeight);
   const safeBottomInset = safeComposerHeight > 0 ? Math.max(0, composerBottomInset) : 0;

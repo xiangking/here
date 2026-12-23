@@ -1,3 +1,4 @@
+from uuid import uuid4
 from pydantic import BaseModel, Field, HttpUrl, FilePath, BeforeValidator, field_validator
 from pydantic_core import PydanticUseDefault
 from typing import List, Dict, Optional, Union, Any, Annotated, TypeVar, Literal
@@ -41,8 +42,12 @@ class Sprite(BaseModel):
     voice_path: Optional[FilePath] = Field(None, description="对应的语音文件的路径 (可选)")
     voice_text: Optional[str] = Field(None, description="语音对应的文本内容 (可选, 存在于某些条目中)")
 
+
 class Character(BaseModel):
     """单个角色配置的实体模型"""
+    character_id: str = Field(default_factory=lambda: uuid4().hex, pattern=r"^[a-f0-9]{32}$")
+    # Existing installations can keep their original directory across renames.
+    memory_directory: str = ""
     # 角色基本信息
     name: str = Field(..., description="角色名称")
     color: str = Field(..., description="角色对话框或名字的颜色")
@@ -131,7 +136,6 @@ class ApiConfig(BaseModel):
     hermes_reasoning_config: DefaultIfNone[Dict[str, Any]] = Field(default_factory=dict, description="Hermes reasoning_config")
     hermes_max_tokens: Optional[int] = Field(default=None, description="Hermes 单轮 max_tokens；留空交给 provider 默认")
     hermes_use_internal_memory: DefaultIfNone[bool] = Field(default=True, description="是否使用应用维护的角色记忆目录（SOUL.md / memories）")
-    hermes_disable_native_memory: DefaultIfNone[bool] = Field(default=True, description="兼容字段：不读取本机 ~/.hermes soul/memory")
 
     tts_extra_configs: DefaultIfNone[Dict[str, Dict[str, Any]]] = Field(
         default_factory=dict,
@@ -190,13 +194,9 @@ class SystemConfig(BaseModel):
         description="faster-whisper / RealtimeSTT compute_type，留空则按设备自动选择",
     )
     music_volumn: DefaultIfNone[int] =Field(default=30,description="bgm 音量")
-    theme_color: DefaultIfNone[str] = Field(default='rgba(50,50,50,200)',description="主题色")
+    theme_color: DefaultIfNone[str] = Field(default='rgba(50,50,50,0.7843)',description="主题色")
     bgm_path: DefaultIfNone[str] = Field(default="",description="BGM 的路径")
     background_path: DefaultIfNone[str] = Field(default="",description="背景图片的路径")
-    chat_window_geometry_b64: DefaultIfNone[str] = Field(
-        default="",
-        description="聊天主窗口上次关闭时的 saveGeometry Base64，留空则使用默认居中与尺寸",
-    )
     chat_ui_theme_path: DefaultIfNone[str] = Field(
         default="",
         description="聊天主窗外观补丁 JSON 路径，留空则使用 here app home 中的 chat_ui_theme.json（若存在）",
@@ -207,7 +207,7 @@ class SystemConfig(BaseModel):
     )
     dialog_box_height_pct: DefaultIfNone[int] = Field(
         default=0,
-        description="桌面对话框高度占底栏上方可用区百分比；0 表示默认跟随输入栏高度",
+        description="桌面对话框高度占底栏上方可用区百分比；0 表示跟随内容高度",
     )
     dialog_box_collapsed: DefaultIfNone[bool] = Field(
         default=False,

@@ -25,7 +25,7 @@ class RealtimeBridgeTests(unittest.TestCase):
     def _make_backend(self, character_name: str):
         character = SimpleNamespace(name=character_name, character_setting="A companion", visual_identity="", emotion_tags="", sprites=[])
         backend = SimpleNamespace(
-            memory=AgentMemoryStore(self.temp.name), history_lock=threading.RLock(),
+            memory=AgentMemoryStore(self.temp.name), history_lock=threading.RLock(), chat_generation=0,
             history_path=Path(self.temp.name) / "history.json",
             agent=SimpleNamespace(reset_session=lambda: None),
             config=SimpleNamespace(
@@ -35,7 +35,6 @@ class RealtimeBridgeTests(unittest.TestCase):
         )
         backend._history = lambda: history._history(backend)
         backend._append_history = lambda *args, **kwargs: history._append_history(backend, *args, **kwargs)
-        backend._write_history = lambda value: history._write_history(backend, value)
         return backend
 
     def test_existing_config_defaults_to_classic_and_keeps_realtime_credentials(self):
@@ -116,8 +115,65 @@ class RealtimeBridgeTests(unittest.TestCase):
             ],
         })
         with patch.object(hooks, "event", create=True):
+            with self.assertRaisesRegex(ValueError, "没有找到"):
+                history.revert_history(self.backend, {"user_message_id": "missing"})
+            self.assertEqual(len(self.backend._history()), 4)
             result = history.revert_history(self.backend, {"user_message_id": "voice:user:u2"})
         self.assertEqual([item["id"] for item in result["history"]], ["voice:user:u1", "voice:assistant:a1"])
+        self.assertEqual(result["realtime_characters"], ["Alice"])
+        store = SessionStore(self.backend.memory.root)
+        self.addCleanup(store._conn.close)
+        self.assertEqual(store.get_session("realtime-revert")["message_count"], 2)
+        self.assertTrue(store.search_messages("first"))
+        self.assertFalse(store.search_messages("second"))
+
+    def test_clear_removes_realtime_records_and_preserves_classic_sessions(self):
+        backend = self._make_backend("Alice A")
+        store = SessionStore(backend.memory.root)
+        self.addCleanup(store._conn.close)
+        store.append_message("classic", {"role": "user", "content": "keep classic"})
+        realtime.realtime_exchange(backend, {
+            "session_id": "new-realtime",
+            "messages": [{"id": "voice:user:new", "role": "user", "content": "new jasmine"}],
+        })
+        history.clear_history(backend)
+        self.assertEqual(backend._history(), [])
+        self.assertFalse(store.search_messages("jasmine"))
+        self.assertIsNone(store.get_session("new-realtime"))
+        self.assertTrue(store.search_messages("classic"))
+
+    def test_failed_exchange_rolls_back_history_and_allows_retry(self):
+        payload = {"session_id": "failure", "messages": [
+            {"id": "turn", "role": "user", "text": "tea"},
+            {"id": "reply", "role": "assistant", "text": "coffee"},
+        ]}
+        append = SessionStore._append_message_uncommitted
+
+        def fail_second(store, sid, message):
+            if message["role"] == "assistant":
+                raise OSError("disk full")
+            append(store, sid, message)
+
+        with patch.object(SessionStore, "_append_message_uncommitted", fail_second):
+            with self.assertRaises(OSError):
+                realtime.realtime_exchange(self.backend, payload)
+        self.assertEqual(self.backend._history(), [])
+        store = SessionStore(self.backend.memory.root)
+        self.addCleanup(store.close)
+        self.assertIsNone(store.get_session("failure"))
+        realtime.realtime_exchange(self.backend, payload)
+        realtime.realtime_exchange(self.backend, payload)
+        self.assertEqual(len(self.backend._history()), 2)
+        self.assertEqual(store.get_session("failure")["message_count"], 2)
+        with self.assertRaises(ValueError):
+            realtime.realtime_exchange(self._make_backend("Bob"), payload)
+
+    def test_initial_import_does_not_replay_after_clear(self):
+        self.backend.history_path.write_text('[{"id":"saved","character_name":"Alice","text":"tea"}]')
+        self.assertEqual(self.backend._history()[0]["text"], "tea")
+        self.assertTrue(self.backend.history_path.with_suffix(".json.imported").is_file())
+        history.clear_history(self.backend)
+        self.assertEqual(self.backend._history(), [])
 
     def test_unknown_character_cannot_read_or_write_memory(self):
         with self.assertRaises(ValueError):

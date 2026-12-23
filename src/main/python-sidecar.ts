@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { app } from "electron";
+import { credentialKey } from "./credential-key";
 import type { BackendEvent, BackendState } from "../shared/backend-types";
 
 interface PendingRequest {
@@ -65,12 +66,14 @@ export class PythonSidecar extends EventEmitter {
     const root = this.backendRoot;
     const { command, args } = resolvePythonRuntime(root);
 
+    const key = credentialKey(this.dataRoot);
     this.process = spawn(command, args, {
       cwd: root,
       env: {
         ...process.env,
         PYTHONUNBUFFERED: "1",
         PYTHONIOENCODING: "utf-8",
+        HERE_CREDENTIAL_PIPE: "1",
         HERE_PROJECT_ROOT: root,
         HERE_APP_HOME: this.dataRoot,
         DYLD_LIBRARY_PATH: process.platform === "darwin"
@@ -79,6 +82,7 @@ export class PythonSidecar extends EventEmitter {
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
+    this.process.stdin.write(key + "\n");
     this.process.stderr.on("data", (chunk) => {
       const line = String(chunk).trimEnd();
       if (line) console.error(`[here-backend] ${line}`);

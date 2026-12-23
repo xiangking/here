@@ -66,12 +66,7 @@ class SelfieService:
             "negative_prompt",
             "low quality, blurry, distorted face, extra fingers, text, watermark, logo",
         )
-        try:
-            path = self.t2i_manager.t2i(prompt, file_path=file_path.as_posix(), **kwargs)
-        except TypeError:
-            # Older or mocked managers may not accept file_path. Keep the service
-            # usable in tests and when adapters lag behind the richer contract.
-            path = self.t2i_manager.t2i(prompt, **kwargs)
+        path = self.t2i_manager.t2i(prompt, file_path=file_path.as_posix(), **kwargs)
         if not path:
             return None
         return SelfieResult(path=str(path), prompt=prompt, provider=self.provider_name)

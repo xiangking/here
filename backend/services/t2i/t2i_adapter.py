@@ -18,8 +18,6 @@ DEFAULT_FAL_GROK_EDIT_URL = f"{DEFAULT_FAL_BASE_URL}/{DEFAULT_FAL_GROK_ENDPOINT}
 DEFAULT_OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_OPENROUTER_GROK_MODEL = "x-ai/grok-imagine-image-quality"
 DEFAULT_OPENROUTER_GROK_MODEL_PAGE_URL = f"https://openrouter.ai/{DEFAULT_OPENROUTER_GROK_MODEL}/api"
-LEGACY_XAI_GROK_MODELS = {"grok-imagine-image-quality", "grok-imagine-image"}
-FAL_GROK_MODELS = {DEFAULT_FAL_GROK_ENDPOINT, *LEGACY_XAI_GROK_MODELS}
 
 
 def _normalize_image_generation_url(api_url: str) -> str:
@@ -92,7 +90,7 @@ def _openrouter_model_from_url(api_url: str) -> str:
 def _normalize_openrouter_model(default_model: Optional[str], api_url: str) -> str:
     url_model = _openrouter_model_from_url(api_url)
     model = str(default_model or "").strip()
-    if model and model not in FAL_GROK_MODELS:
+    if model and model != DEFAULT_FAL_GROK_ENDPOINT:
         return model
     if url_model:
         return url_model
@@ -108,10 +106,6 @@ def _file_to_data_url(path: str) -> str:
     mime_type = mimetypes.guess_type(source.name)[0] or "image/png"
     raw = base64.b64encode(source.read_bytes()).decode("ascii")
     return f"data:{mime_type};base64,{raw}"
-
-
-def _normalize_fal_proxy_url(api_url: str) -> str:
-    return str(api_url or DEFAULT_FAL_BASE_URL).strip().rstrip("/") or DEFAULT_FAL_BASE_URL
 
 
 def _split_fal_url(api_url: str, fallback_endpoint: str) -> tuple[str, str, str, str]:
@@ -360,8 +354,6 @@ class XAIGrokImagineAdapter(ImageAPIAdapter):
         self.image_size = str(image_size or "auto").strip()
         self.output_format = str(output_format or "jpeg").strip()
         endpoint = str(fal_application or default_model or DEFAULT_FAL_GROK_ENDPOINT).strip().strip("/")
-        if endpoint in LEGACY_XAI_GROK_MODELS:
-            endpoint = DEFAULT_FAL_GROK_ENDPOINT
         self.fal_proxy_url, endpoint, self.fal_generation_url, self.fal_edit_url = _split_fal_url(
             api_url,
             endpoint,
@@ -643,15 +635,6 @@ class XAIGrokImagineAdapter(ImageAPIAdapter):
 
     def _call_fal(self, body: dict[str, Any], *, url: str, headers: dict[str, str]) -> Any:
         return self._post_json(url, body, headers)
-
-    def _uses_official_fal_client(self) -> bool:
-        return urlparse(self.fal_proxy_url).netloc.lower() == "fal.run"
-
-    def _fal_endpoint(self, *, is_edit: bool) -> str:
-        endpoint = self.fal_application.strip("/")
-        if is_edit and not endpoint.endswith("/edit"):
-            endpoint = f"{endpoint}/edit"
-        return endpoint
 
     def _post_json(self, url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
         response = requests.post(url, json=body, headers=headers, timeout=self.timeout_s)

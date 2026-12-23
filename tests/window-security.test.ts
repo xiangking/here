@@ -25,6 +25,7 @@ describe("renderer origin policy", () => {
     expect(isApplicationUrl("http://127.0.0.1:5180/", dev, ENTRY)).toBe(true);
     expect(isApplicationUrl("http://127.0.0.1:5180/settings", dev, ENTRY)).toBe(true);
     expect(isApplicationUrl("http://127.0.0.1:5181/", dev, ENTRY)).toBe(false);
+    expect(isApplicationUrl("blob:http://127.0.0.1:5180/c2df", dev, ENTRY)).toBe(false);
     expect(isApplicationUrl("https://evil.test/", dev, ENTRY)).toBe(false);
   });
 

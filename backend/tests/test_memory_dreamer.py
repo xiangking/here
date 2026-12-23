@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -72,53 +71,25 @@ class MemoryDreamerTests(unittest.TestCase):
             self.assertIn("我每周跑步", agent.prompts[0])
             self.assertNotIn("只属于角色 B", agent.prompts[0])
 
-    def test_migrates_old_database_and_filters_sessions_by_character(self) -> None:
+    def test_filters_sessions_by_character(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            db_path = Path(root) / "state.db"
-            connection = sqlite3.connect(db_path)
-            connection.execute(
-                """
-                CREATE TABLE sessions (
-                    id TEXT PRIMARY KEY,
-                    source TEXT NOT NULL,
-                    model TEXT,
-                    system_prompt TEXT,
-                    parent_session_id TEXT,
-                    started_at REAL NOT NULL,
-                    ended_at REAL,
-                    end_reason TEXT,
-                    message_count INTEGER DEFAULT 0,
-                    tool_call_count INTEGER DEFAULT 0,
-                    title TEXT
-                )
-                """
-            )
-            connection.commit()
-            connection.close()
-
             store = SessionStore(root)
-            columns = {
-                row[1]
-                for row in store._conn.execute("PRAGMA table_info(sessions)").fetchall()
-            }
-            self.assertIn("character_name", columns)
-
             store.create_session("a", character_name="role_a")
             store.replace_messages("a", [{"role": "user", "content": "shared keyword"}])
             store.create_session("b", character_name="role_b")
             store.replace_messages("b", [{"role": "user", "content": "shared keyword"}])
-            store.create_session("legacy")
-            store.create_session("legacy", character_name="role_a")
+            store.create_session("unassigned")
+            store.create_session("unassigned", character_name="role_a")
 
             self.assertEqual(
                 {item["id"] for item in store.list_sessions(character_name="role_a")},
-                {"a", "legacy"},
+                {"a", "unassigned"},
             )
             self.assertEqual(
                 {item["session_id"] for item in store.search_messages("shared", character_name="role_a")},
                 {"a"},
             )
-            self.assertEqual(store.get_session("legacy")["character_name"], "role_a")
+            self.assertEqual(store.get_session("unassigned")["character_name"], "role_a")
 
     def test_dream_date_and_next_run_use_configured_timezone(self) -> None:
         utc = timezone.utc

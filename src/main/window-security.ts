@@ -29,9 +29,9 @@ export function isApplicationUrl(rawUrl: string, devServerUrl: string | undefine
     } catch {
       return false;
     }
-    return url.origin === dev.origin;
+    return (dev.protocol === "http:" || dev.protocol === "https:") && url.protocol === dev.protocol && url.origin === dev.origin;
   }
   if (url.protocol !== "file:") return false;
   const entry = new URL(pathToFileURL(entryPath));
-  return decodePath(url.pathname) === decodePath(entry.pathname);
+  return url.host === entry.host && decodePath(url.pathname) === decodePath(entry.pathname);
 }

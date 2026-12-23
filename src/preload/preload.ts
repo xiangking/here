@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { BackendEvent, DesktopState } from "../shared/backend-types";
-import type { Attachment, HereDesktopApi, LegacyImportReport } from "../shared/types";
+import type { Attachment, HereDesktopApi } from "../shared/types";
 
 function normalizeInvokeError(error: unknown): Error {
   const raw = error instanceof Error ? error.message : String(error || "未知错误");
@@ -14,6 +14,10 @@ function normalizeInvokeError(error: unknown): Error {
 }
 
 const api: HereDesktopApi = {
+  requestMicrophone: async () => {
+    try { await ipcRenderer.invoke("realtime:microphone"); }
+    catch (error) { throw normalizeInvokeError(error); }
+  },
   startRealtime: async () => {
     try { return await ipcRenderer.invoke("realtime:start"); }
     catch (error) { throw normalizeInvokeError(error); }
@@ -38,7 +42,6 @@ const api: HereDesktopApi = {
   saveAsset: (sourcePath) => ipcRenderer.invoke("asset:save", sourcePath) as Promise<string>,
   clearHistory: () => ipcRenderer.invoke("history:clear"),
   copyHistory: () => ipcRenderer.invoke("history:copy"),
-  importLegacy: () => ipcRenderer.invoke("legacy:import") as Promise<LegacyImportReport | null>,
   importCodexPet: () => ipcRenderer.invoke("codex-pet:import"),
   localFileUrl: (path) => ipcRenderer.invoke("local-file:url", path),
   windowAction: (action) => ipcRenderer.invoke("window:action", action),

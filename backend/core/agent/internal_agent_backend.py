@@ -89,7 +89,7 @@ class InternalAgentBackend(HermesAgentBackend):
 
     def _run_helper_once(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, Any]],
         system_prompt: str,
         *,
         tools: bool = False,
@@ -242,7 +242,8 @@ class InternalAgentBackend(HermesAgentBackend):
         messages = result.get("messages")
         if isinstance(messages, list):
             with self._lock:
-                self._messages = messages
+                if self._agent is agent:
+                    self._messages = messages
         return str(result.get("final_response") or "")
 
     def _on_tool_start(self, *args: Any, **kwargs: Any) -> None:

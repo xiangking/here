@@ -172,15 +172,12 @@ def collect_referenced_asset_paths(
     resolve: Callable[[str], str | Path],
     *,
     skip: tuple[str, int] | None = None,
-    skip_sprites_of: str | None = None,
     skip_visual_reference_of: str | None = None,
 ) -> set[Path]:
     """Resolve every sprite- and character-level asset reference.
 
     ``resolve`` maps a stored reference (absolute or a supported relative form)
-    to a concrete path. ``skip=(name, index)`` omits one sprite, while
-    ``skip_sprites_of=name`` omits every sprite of a character that survives
-    (e.g. when only its sprites are cleared). ``skip_visual_reference_of=name``
+    to a concrete path. ``skip=(name, index)`` omits one sprite. The skip_visual_reference_of argument
     omits one character's ``visual_reference_image``; the character-level
     reference is otherwise always included, because it keeps the file alive
     even when every sprite of that character is removed.
@@ -188,13 +185,12 @@ def collect_referenced_asset_paths(
     referenced: set[Path] = set()
     for character in characters or []:
         name = str(getattr(character, "name", "") or "").strip()
-        if skip_sprites_of is None or name != skip_sprites_of:
-            sprites = list(getattr(character, "sprites", []) or [])
-            for index, sprite in enumerate(sprites):
-                if skip is not None and (name, index) == skip:
-                    continue
-                for field in SPRITE_REFERENCE_FIELDS:
-                    _add_resolved_reference(referenced, _sprite_reference_value(sprite, field), resolve)
+        sprites = list(getattr(character, "sprites", []) or [])
+        for index, sprite in enumerate(sprites):
+            if skip is not None and (name, index) == skip:
+                continue
+            for field in SPRITE_REFERENCE_FIELDS:
+                _add_resolved_reference(referenced, _sprite_reference_value(sprite, field), resolve)
         if skip_visual_reference_of is not None and name == skip_visual_reference_of:
             continue
         _add_resolved_reference(referenced, getattr(character, "visual_reference_image", ""), resolve)
