@@ -7,8 +7,9 @@ from infrastructure.paths import get_app_paths, seed_defaults, defaults_dir
 from services.config.video_call_state import migrate_here_video_call
 from typing import Dict, Any, List, Optional, Union
 from pydantic import ValidationError
-from services.config.schema import AppConfig, Character, ApiConfig, SystemConfig, Background
+from services.config.schema import AppConfig, Character, ApiConfig, SystemConfig, Background, ProviderProfile
 import traceback
+from services.config.provider_keys import env_key_for_url
 from core.delivery.models import DELIVERY_CHANNELS
 
 SYSTEM_CHARACTER_NAME = "here_system"
@@ -349,6 +350,10 @@ class ConfigManager:
         internal_agent_model: str | None = None,
         internal_agent_base_url: str | None = None,
         internal_agent_api_key: str | None = None,
+        provider_profiles: Dict[str, Any] | None = None,
+        agent_profile: str | None = None,
+        tts_profile: str | None = None,
+        t2i_profile: str | None = None,
     ) -> str:
         """
         更新内存中的 ApiConfig，并将其保存到 api.yaml。
@@ -415,6 +420,35 @@ class ConfigManager:
         current_api_config.t2i_api_url=t2i_url
         current_api_config.tts_split_enabled = bool(tts_split_enabled)
         current_api_config.tts_max_sentence_length = int(tts_max_sentence_length)
+
+        # Provider Profiles：保存前校验并归一化为 ProviderProfile，避免存原始 dict 后
+        # 同进程解析时拿不到 base_url 等结构化字段。
+        if provider_profiles is not None:
+            from services.config.schema import ProviderProfile
+            normalized_profiles = {}
+            for pname, pdata in (provider_profiles or {}).items():
+                pname = str(pname or "").strip()
+                if not pname:
+                    continue
+                if isinstance(pdata, ProviderProfile):
+                    normalized_profiles[pname] = pdata
+                    continue
+                if not isinstance(pdata, dict):
+                    continue
+                try:
+                    normalized_profiles[pname] = ProviderProfile(**pdata)
+                except Exception:
+                    # 校验失败（例如缺 base_url）的档案直接丢弃：写进配置只会让
+                    # 同进程 resolve_provider_profile() 拿到缺字段的半成品。
+                    continue
+            current_api_config.provider_profiles = normalized_profiles
+        if agent_profile is not None:
+            current_api_config.agent_profile = str(agent_profile or "").strip()
+        if tts_profile is not None:
+            current_api_config.tts_profile = str(tts_profile or "").strip()
+        if t2i_profile is not None:
+            current_api_config.t2i_profile = str(t2i_profile or "").strip()
+
         self.config.api_config = current_api_config
 
         
@@ -526,12 +560,54 @@ class ConfigManager:
 
     def get_internal_agent_config(self) -> Dict[str, Any]:
         api = self.config.api_config
+        explicit_url = str(getattr(api, "internal_agent_base_url", "") or "").strip()
+        explicit_key = str(getattr(api, "internal_agent_api_key", "") or "").strip()
+        provider = str(getattr(api, "internal_agent_provider", "") or "").strip()
+        model = str(getattr(api, "internal_agent_model", "") or "").strip()
+
+        profile = self._profile_pair(api.agent_profile, "base_url")
+        if profile:
+            explicit_url = profile["base_url"]
+            explicit_key = profile["api_key"]
+
         return {
-            "provider": str(getattr(api, "internal_agent_provider", "") or "").strip(),
-            "model": str(getattr(api, "internal_agent_model", "") or "").strip(),
-            "base_url": str(getattr(api, "internal_agent_base_url", "") or "").strip(),
-            "api_key": str(getattr(api, "internal_agent_api_key", "") or "").strip(),
+            "provider": provider,
+            "model": model,
+            "base_url": explicit_url,
+            "api_key": explicit_key,
         }
+
+    def resolve_provider_profile(self, profile_name: str) -> Dict[str, str]:
+        """解析供应商档案，返回 {base_url, api_key}；无效名称返回空 dict。"""
+        name = str(profile_name or "").strip()
+        if not name:
+            return {}
+        if self._config is None:
+            return {}
+        profiles = getattr(self.config.api_config, "provider_profiles", None) or {}
+        profile = profiles.get(name)
+        if profile is None:
+            return {}
+
+        base_url = str(getattr(profile, "base_url", "") or "").strip()
+        api_key = str(getattr(profile, "api_key", "") or "").strip()
+
+        if not api_key:
+            env_name = str(profile.api_key_env or "").strip()
+            if env_name:
+                api_key = env_key_for_url(base_url, env_name)
+            if not api_key:
+                guessed = name.upper().replace("-", "_").replace(" ", "_") + "_API_KEY"
+                api_key = env_key_for_url(base_url, guessed)
+        return {"base_url": base_url, "api_key": api_key}
+
+    def _profile_pair(self, name: str, url_field: str) -> Dict[str, str]:
+        # The UI may have saved the adapter's default URL alongside an empty key.
+        # Never combine a single profile field with those per-service settings.
+        profile = self.resolve_provider_profile(name)
+        if not profile.get("base_url") or not profile.get("api_key"):
+            return {}
+        return {url_field: profile["base_url"], "api_key": profile["api_key"]}
 
     def get_adapter_extra_config(self, kind: str, provider_key: str) -> Dict[str, Any]:
         """读取某类适配器在指定 provider/slug 下的扩展配置（扁平 dict）。"""
@@ -580,8 +656,11 @@ class ConfigManager:
         out = dict(base_kwargs)
         if cls is None:
             return out
+
         extra = self.get_adapter_extra_config("tts", slug)
         out.update(filter_kwargs_for_ctor(cls, extra))
+        if slug == "openai-tts":
+            out.update(self._profile_pair(self.config.api_config.tts_profile, "base_url"))
         return out
 
     def merged_t2i_factory_kwargs(self, adapter_name: str, base_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -593,8 +672,11 @@ class ConfigManager:
         out = dict(base_kwargs)
         if cls is None:
             return out
+
         extra = self.get_adapter_extra_config("t2i", name)
         out.update(filter_kwargs_for_ctor(cls, extra))
+        if name == "openai-gpt-image":
+            out.update(self._profile_pair(self.config.api_config.t2i_profile, "api_url"))
         return out
 
     def get_base_font_size(self) -> int:

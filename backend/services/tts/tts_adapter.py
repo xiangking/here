@@ -1,5 +1,6 @@
 # tts_adapter.py
 from services.adapters import TTSAdapter
+from services.config.provider_keys import env_key_for_url
 import binascii
 import os
 import requests
@@ -140,11 +141,12 @@ class OpenAITTSAdapter(TTSAdapter):
         timeout: int = 60,
         **_ignored,
     ):
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.model = model or "gpt-4o-mini-tts"
         self.voice = voice or "alloy"
         self.response_format = (response_format or "mp3").lstrip(".")
         self.base_url = _clean_url(base_url, "https://api.openai.com/v1")
+        # 先定 base_url，再按它决定可读哪个环境变量，避免跨供应商复用密钥。
+        self.api_key = str(api_key or env_key_for_url(self.base_url) or "").strip()
         self.timeout = int(timeout or 60)
 
     @classmethod

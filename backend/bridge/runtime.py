@@ -29,6 +29,7 @@ from bridge.deps import (
     create_default_registry,
     get_app_paths,
     install_user_python_packages_path,
+    load_dotenv_files,
     name_map,
     seed_defaults,
     threading,
@@ -40,6 +41,10 @@ from bridge.deps import (
 def init_backend(self) -> None:
     self.paths = get_app_paths()
     install_user_python_packages_path(self.paths)
+    # .env / .env.local merge into os.environ here: after user site-packages are
+    # importable, before defaults are seeded or any config is read. Real process
+    # env always wins; .env.local beats .env; backend/ beats the repository root.
+    load_dotenv_files()
     seed_defaults(self.paths, source_root=hooks.BACKEND_ROOT / "defaults")
     self.config = ConfigManager()
     self.memory = AgentMemoryStore()
