@@ -19,7 +19,7 @@ Defaults are seeded from `backend/defaults/config/` on first run.
 
 ## Environment Variables
 
-The Python backend loads `.env` and `.env.local` at startup, before defaults are seeded and before any config is read. This is handled by `load_dotenv_files()` in `backend/infrastructure/dotenv.py`, called from `init_backend()` in `backend/bridge/runtime.py` (right after the user site-packages path is installed, which is where the retired Qt entry point used to do it).
+The Python backend loads `.env` and `.env.local` at startup via `load_dotenv_files()` in [dotenv.py](../backend/infrastructure/dotenv.py). Configure realtime voice in **Settings → Voice mode**; the Electron gateway runs separately from Python.
 
 Resolution priority, highest first:
 
@@ -83,9 +83,20 @@ The [OpenAI Speech SDK](https://github.com/openai/openai-python/blob/main/src/op
 
 ## T2I (Text-to-Image)
 
-Configured via `t2i_provider` and `t2i_extra_configs`. Supported providers: `image-api`, `xai-grok-imagine`, `openai-gpt-image`.
+In **Settings → Images**, choose the main engine (`t2i_provider`). Leave `selfie_provider` blank to reuse it, or select a separate engine for selfies. Model, size and other adapter options live in `t2i_extra_configs`. Set the daily photo limit under **Proactive contact**.
 
-When `t2i_provider` is `openai-gpt-image` and `t2i_profile` points to a valid profile, the `api_url` (from profile `base_url`) and `api_key` are injected automatically. Model and size settings remain in `t2i_extra_configs`.
+| Adapter | Interface | Key / configuration |
+| --- | --- | --- |
+| `image-api` | OpenAI-compatible `/v1/images/generations` or a simple image endpoint | Set the endpoint and format for your server |
+| `openai-gpt-image` | Images API: generations and reference-image edits | `OPENAI_API_KEY` or profile |
+| `openai-responses-image` | Responses API with the image generation tool | Endpoint-specific key or profile |
+| `gemini-image` | Gemini image generation | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `xai-image` | Grok Imagine via xAI | `XAI_API_KEY` |
+| `fal-image` | fal image models | `FAL_KEY` |
+| `openrouter-image` | OpenRouter chat completions with image output | `OPENROUTER_API_KEY` |
+| `xai-grok-imagine` | Legacy Grok Imagine configuration | For existing setups; use the corresponding provider above for new ones |
+
+Only `openai-gpt-image` and `openai-responses-image` bind to `t2i_profile`. A complete profile supplies the URL and key together. See the [adapter registry](../backend/services/t2i/t2i_manager.py) and [profile resolution](../backend/services/config/config_manager.py).
 
 New GPT Image configurations default to `gpt-image-2.6-flare`. You can select `gpt-image-2.6-sunburst` or type a custom model ID. Existing selections are preserved. The [OpenAI Images SDK](https://github.com/openai/openai-python/blob/main/src/openai/resources/images.py) lists February 10, 2027 as the shutdown date for OpenAI-hosted `gpt-image-2`.
 

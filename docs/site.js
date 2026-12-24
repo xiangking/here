@@ -23,13 +23,14 @@ document.addEventListener("keydown", (e) => {
 // RMS levels sampled from each recording, in playback order.
 const levels = zh
   ? [
-      3, 18, 13, 14, 25, 21, 20, 19, 19, 19, 17, 3, 4, 3, 23, 20, 15, 18, 15, 16, 23, 23, 21, 20, 18, 12, 21,
-      21, 22, 19, 10, 5, 11, 19, 20, 17, 18, 19, 4, 17, 19, 18, 20, 22, 21, 17, 19, 16, 10, 13, 19, 19, 16,
-      18, 16, 10,
+      3, 3, 3, 4, 15, 19, 25, 20, 16, 10, 3, 3, 3, 7, 18, 16, 18, 8, 12, 5,
+      18, 12, 10, 10, 10, 21, 19, 18, 10, 9, 7, 15, 17, 3, 3, 3, 3, 7, 14, 17,
+      17, 6, 3, 4, 12, 22, 14, 16, 16, 3, 3, 3, 3, 3, 3, 3,
     ]
   : [
-      3, 3, 14, 18, 9, 8, 23, 25, 24, 19, 14, 11, 6, 3, 3, 3, 4, 4, 19, 15, 6, 16, 19, 11, 15, 17, 18, 5, 10,
-      19, 14, 15, 11, 14, 20, 15, 17, 14, 8, 4, 3, 3, 3, 3, 3, 3, 17, 18, 13, 12, 14, 20, 19, 10, 3, 3,
+      3, 3, 3, 6, 20, 22, 20, 25, 13, 11, 5, 14, 18, 17, 8, 17, 7, 5, 17, 7,
+      20, 14, 11, 21, 18, 9, 18, 17, 18, 14, 8, 7, 15, 15, 15, 7, 14, 19, 16, 3,
+      13, 14, 15, 18, 15, 13, 8, 3, 4, 3, 3, 3, 3, 3, 3, 3,
     ]
 for (const h of levels) {
   const bar = document.createElement("i")
@@ -37,7 +38,7 @@ for (const h of levels) {
   wave.append(bar)
 }
 audio.src = "assets/demo/reply-" + languageCode + ".m4a"
-$("time").textContent = zh ? "0:12" : "0:05"
+$("time").textContent = zh ? "0:05" : "0:03"
 audio.ontimeupdate = () => {
   const progress = audio.ended ? 0 : audio.currentTime / audio.duration
   wave.style.setProperty("--progress", progress * 100 + "%")
