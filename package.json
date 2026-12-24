@@ -90,9 +90,11 @@
       ]
     },
     "win": {
+      "icon": "src/renderer/public/assets/icon.ico",
       "target": "nsis"
     },
     "linux": {
+      "icon": "src/renderer/public/assets/icon.png",
       "target": "AppImage",
       "category": "Utility"
     }
