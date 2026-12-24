@@ -19,7 +19,7 @@
   <a href="https://xiangking.github.io/here/">Watch the demos</a> · <a href="https://github.com/xiangking/here/releases/latest">Installation notes and checksums</a>
 </p>
 
-The Mac build is not notarized. The unsigned Windows preview has not been tested on Windows. Extract the full ZIP before launching `here.exe`. [Realtime voice](#voice-modes) requires your own DashScope API key.
+[Realtime voice](#voice-modes) requires your own DashScope API key.
 
 <p align="center">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.11-blue?logo=python">

@@ -19,7 +19,7 @@
   <a href="https://xiangking.github.io/here/?lang=zh">在线播放实录</a> · <a href="https://github.com/xiangking/here/releases/latest">安装说明与校验值</a>
 </p>
 
-Mac 版未经 Apple 公证。Windows 预览版未签名，尚未在 Windows 真机上验证，请完整解压后运行 `here.exe`。体验[实时语音](#语音模式)需要自己的 DashScope API 密钥。
+体验[实时语音](#语音模式)需要自己的 DashScope API 密钥。
 
 <p align="center">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.11-blue?logo=python">
