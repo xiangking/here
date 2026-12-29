@@ -178,6 +178,7 @@ def rpc_methods(backend: HereBackend) -> dict[str, Any]:
         "prepare_asr": backend.prepare_asr,
         "save_messaging": backend.save_messaging,
         "save_storage": backend.save_storage,
+        "live_schedule": lambda _: backend.life.live_schedule(backend.config.resolve_active_character_name()),
         "resolve_assets": backend.resolve_assets,
     }
 

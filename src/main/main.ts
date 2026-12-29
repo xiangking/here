@@ -29,6 +29,8 @@ import {
   isLocalAssetExtension,
 } from "../shared/asset-extensions";
 import { PythonSidecar } from "./python-sidecar";
+import { LiveEnd, permissionHint, runMate } from "./live-end";
+import { LiveSession } from "./live-session";
 import { RealtimeGateway } from "./realtime-gateway";
 import { isApplicationUrl } from "./window-security";
 
@@ -39,6 +41,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+const liveSession = new LiveSession(payload => publish({ event: "live", payload }));
 const sidecar = new PythonSidecar();
 const realtimeGateway = new RealtimeGateway(
   sidecar,
@@ -47,6 +50,7 @@ const realtimeGateway = new RealtimeGateway(
 );
 const MAX_LOCAL_FILE_TOKENS = 512;
 const localFiles = new Map<string, string>();
+let broadcast: LiveEnd;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
@@ -193,7 +197,10 @@ function createWindow(): BrowserWindow {
       window.hide();
     }
   });
+  window.webContents.on("render-process-gone", () => liveSession.stop());
+  window.webContents.on("did-start-loading", () => liveSession.stop());
   window.on("closed", () => {
+    liveSession.stop();
     mainWindow = null;
   });
   window.on("move", scheduleWindowStatePersist);
@@ -242,7 +249,6 @@ function refreshTrayMenu(): void {
     {
       label: quit,
       click: () => {
-        isQuitting = true;
         app.quit();
       },
     },
@@ -398,7 +404,7 @@ function scheduleScreenContext(): void {
 }
 
 async function runScreenContextCapture(intervalMs: number): Promise<void> {
-  if (screenContextBusy) {
+  if (screenContextBusy || liveSession.connected) {
     screenContextTimer = setTimeout(() => void runScreenContextCapture(intervalMs), intervalMs);
     return;
   }
@@ -408,6 +414,7 @@ async function runScreenContextCapture(intervalMs: number): Promise<void> {
   try {
     const attachments = await captureScreenshots(Array.isArray(system.screen_context_display_ids)
       ? system.screen_context_display_ids.map(String) : []);
+    if (liveSession.connected) return;
     await sidecar.request("observe_screen", {
       character_name: backendState?.active_character_name,
       attachments,
@@ -506,6 +513,52 @@ function registerIpc(): void {
     result: await sidecar.request("clear_history"),
   }));
 
+  broadcast = new LiveEnd(args => runMate(app.isPackaged, args), async ({ account, elapsed }, minutes) => {
+    const owner = mainWindow;
+    if (!owner || owner.isDestroyed()) return false;
+    const limit = (minutes ?? 0) * 66;
+    const choice = await dialog.showMessageBox(owner, {
+      type: "warning", buttons: ["取消", minutes ? "授权本场" : "结束直播"], defaultId: 0, cancelId: 0,
+      message: minutes ? "为「" + account + "」设置 " + minutes + " 分钟直播？" : "结束「" + account + "」的抖音直播？",
+      detail: "直播伴侣已推流 " + Math.floor(elapsed / 60) + " 分 " + elapsed % 60 + " 秒。" +
+        (minutes ? "从实际开播开始算，主播到时可关播，最迟 " + Math.floor(limit / 60) + " 分 " + limit % 60 +
+          " 秒时自动发起关播。已超时将立即执行。断开弹幕或退出直播模式后定时仍有效，请保持 here 运行。"
+          : "确认后将停止公开推流并断开 here 主持。"),
+    });
+    return choice.response === 1 && !owner.isDestroyed() && owner === mainWindow;
+  }, event => {
+    if (event.ended) liveSession.disconnect();
+    publish({ event: "live", payload: event });
+    if (event.ended === false && mainWindow && !mainWindow.isDestroyed()) {
+      void dialog.showMessageBox(mainWindow, { type: "warning", message: "请检查抖音直播伴侣", detail: event.message });
+    }
+  });
+  handleIpc("live:end", (_event, minutes?: number) => {
+    if (process.platform !== "darwin") throw new Error("请在直播伴侣中关播。");
+    if (!systemPreferences.isTrustedAccessibilityClient(true)) throw new Error(permissionHint);
+    return broadcast.configure(minutes);
+  });
+  handleIpc("live:cancel-plan", () => broadcast.cancel());
+  handleIpc("live:plan", () => broadcast.state());
+  handleIpc("live:played", (_event, id) => broadcast.played(id));
+  handleIpc("live:connect", (_event, room) => {
+    broadcast.clearResult();
+    return liveSession.connect(room);
+  });
+  handleIpc("live:disconnect", () => liveSession.disconnect());
+  handleIpc("live:stage", (_event, media) => liveSession.showStage(media, mainWindow?.getBounds()));
+  handleIpc("live:reply", async (_event, turn) => {
+    if (!backendState) throw new Error("后端尚未就绪");
+    const plan = liveSession.connected ? broadcast.current : undefined;
+    const clip = await liveSession.reply(backendState, turn, plan && {
+      minutes: plan.minutes, elapsed: Math.max(0, Math.floor(Date.now() / 1000) - plan.started),
+    });
+    if (clip.endRequested) broadcast.requested(turn.id, plan);
+    return clip;
+  });
+  handleIpc("live:speaking", (_event, active) => liveSession.setSpeaking(active === true));
+  handleIpc("live:cancel", () => liveSession.cancel());
+  handleIpc("live:stop", () => liveSession.stop());
   handleIpc("realtime:microphone", async () => {
     if (process.platform === "darwin" && !await systemPreferences.askForMediaAccess("microphone")) {
       await offerMicrophonePermission();
@@ -525,7 +578,7 @@ function registerIpc(): void {
     const allowed = new Set([
       "get_state", "save_config", "set_active_character", "chat", "stop_chat", "clear_history",
       "update_memory", "generate_image", "generate_realtime_sprite", "start_asr", "stop_asr", "save_messaging", "save_storage",
-      "pause_asr", "resume_asr", "resolve_assets", "upload_character_sprites",
+      "pause_asr", "resume_asr", "live_schedule", "resolve_assets", "upload_character_sprites",
       "codex_pet_candidates", "import_codex_pet", "wechat_login_start", "wechat_login_poll",
       "wechat_status", "telegram_discover", "list_models", "dependency_status", "install_dependencies",
       "prepare_asr", "revert_history", "import_character_state_assets", "delete_character_sprite",
@@ -689,7 +742,12 @@ app.whenReady().then(async () => {
 
 let shutdownComplete = false;
 app.on("before-quit", (event) => {
+  if (!isQuitting && broadcast?.active && dialog.showMessageBoxSync({
+    type: "warning", message: "定时关播仍在运行，退出 here 将无法保证关播。",
+    buttons: ["保持运行", "仍然退出"], defaultId: 0, cancelId: 0,
+  }) !== 1) return event.preventDefault();
   isQuitting = true;
+  liveSession.stop();
   stopScreenContext();
   persistWindowState();
   if (shutdownComplete) return;

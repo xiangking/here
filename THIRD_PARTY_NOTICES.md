@@ -8,3 +8,7 @@ https://github.com/QwenAudio/qwen-audio-agent, licensed under Apache-2.0.
 from that project. Their changes add TypeScript types and bounded microphone
 batching. The upstream license and notices are distributed with the
 qwen-audio-agent dependency.
+
+The Apple Silicon build bundles the douyinLive relay from Tingyue
+(https://github.com/jwwsjlm/douyinLive, MIT, copyright 2025 今晚打打).
+The compressed executable and license are in resources/live.

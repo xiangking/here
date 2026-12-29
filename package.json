@@ -16,6 +16,7 @@
     "start": "npm run build && node scripts/run-electron-dev.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:live-smoke": "npm run build && node scripts/test-live-smoke.mjs",
     "test:realtime-smoke": "npm run build && node scripts/test-realtime-smoke.mjs",
     "dist": "npm run build && npm run backend:runtime && electron-builder",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
@@ -24,10 +25,12 @@
     "dompurify": "^3.4.12",
     "lucide": "^1.24.0",
     "marked": "^18.0.7",
-    "qwen-audio-agent": "2.2.0"
+    "qwen-audio-agent": "2.2.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.2",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
     "electron": "^43.1.1",
@@ -79,6 +82,10 @@
     },
     "mac": {
       "category": "public.app-category.entertainment",
+      "extraResources": [
+        { "from": "resources/live", "to": "live" },
+        { "from": "dist/mac/douyin-end", "to": "live/douyin-end" }
+      ],
       "icon": "dist/mac/icon.icns",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "here 需要访问麦克风来提供语音输入。",

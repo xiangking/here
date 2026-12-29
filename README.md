@@ -9,6 +9,7 @@
   <a href="https://xiangking.github.io/here/?lang=en">Website</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#douyin-live-mode">Douyin live</a> ·
   <a href="#voice-modes">Voice modes</a> ·
   <a href="#development">Development</a>
 </p>
@@ -104,6 +105,32 @@ In **Settings → Images**, choose separate providers for image generation and s
 | Service URL | Leave blank to use the default DashScope endpoint |
 
 ![Realtime voice settings](docs/assets/readme/voice-en.png)
+
+</details>
+
+## Douyin live mode
+
+Open **⋮ → 直播模式** in the call window. This ends the private call and stops microphone input. The host speaks Mandarin, shares moments from the character’s day and can respond to comments or thank viewers for gifts. The controls are in Chinese.
+
+<p align="center">
+  <img src="docs/assets/readme/live-desk.png" height="336" alt="Operator controls with simulated chat and a gift">
+  <img src="docs/assets/readme/live-stage.png" height="336" alt="Portrait window for viewers, without speech captions">
+</p>
+
+1. **Preview the voice.** Save your DashScope key, model and voice under **Settings → Voice mode → Realtime voice**. Try **说开场白** or enter a sample comment and click **试播**. Preview uses your API quota and works without a room.
+2. **Set up capture.** Click **观众画面**. In Douyin Webcast Mate or OBS, capture only the 9:16 **here · 直播画面** window and the app’s audio. Check the preview and audio meter before starting the broadcast in your streaming software. The microphone icon lights up during speech. The transcript stays on the operator panel.
+3. **Connect the room.** Paste the numeric room ID or full `https://live.douyin.com/` room URL and click **连接**. Select a comment to reply by voice, or enable **自动主持** for an opening and ongoing conversation. The host can skip comments and keep talking when chat is quiet. **礼物致谢** groups gift notifications. Anonymous access may miss events.
+
+**Ending a broadcast on macOS.** After going live in Douyin Webcast Mate, enter the total minutes under **计划直播**, click **启用定时** and verify the account before authorizing this broadcast. Give the current copy of here Accessibility access in **System Settings → Privacy & Security → Accessibility**. The timer starts from Webcast Mate’s original start time. For a three-minute plan, the host can call `end_live` at 3:00 after saying goodbye. At 3:18 the desktop app independently requests shutdown if needed. Keep here and Webcast Mate running and the Mac awake.
+
+**断开弹幕** disconnects chat and hosting. Leaving live mode closes the portrait window. Both actions leave an active timer in place. Use **取消定时** to disarm it or **结束直播** to end the broadcast manually. If here cannot verify shutdown, check Webcast Mate directly. For other streaming software, end the stream in that application.
+
+<details>
+<summary>Room connection and data shared with the voice service</summary>
+
+Apple Silicon Macs include the [douyinLive](https://github.com/jwwsjlm/douyinLive) relay with a temporary access key. On other platforms run a compatible local relay and set `HERE_DOUYIN_PORT` and, if needed, `HERE_DOUYIN_KEY`.
+
+Auto hosting is off by default and uses realtime API quota while active. The model receives selected character details, filtered schedule entries, the planned duration if enabled, and Markdown updates with elapsed time, up to six recent eligible comments, display names and gift details. Manually selected comments also go to the voice service. Screen comments for sensitive content before broadcasting. Live mode keeps private chat and long-term memory out of the live conversation and sends no text to the room.
 
 </details>
 
@@ -208,8 +235,11 @@ uv creates a Python 3.11 environment at `backend/.venv`. Vite serves the rendere
 | --- | --- |
 | `npm run typecheck` / `npm test` | Check TypeScript types / run Vitest |
 | `npm run backend:test` | Run Python unit tests |
+| `npm run test:live-smoke` | Test hosting, audience capture and simulated timed shutdown without broadcasting |
 | `npm run test:realtime-smoke` | Exercise the desktop and gateway against a local mock service without a cloud key or microphone |
 | `npm run dist` | Build on the target platform with Python 3.11 installed. Output goes to `release/`. |
+
+Building the macOS app requires Xcode Command Line Tools to compile the Webcast Mate helper.
 
 ## Acknowledgements
 

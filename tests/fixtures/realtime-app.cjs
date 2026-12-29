@@ -7,4 +7,17 @@ safeStorage.isEncryptionAvailable = () => true;
 safeStorage.getSelectedStorageBackend = () => "mock";
 safeStorage.encryptString = value => Buffer.from(value);
 safeStorage.decryptString = buffer => buffer.toString();
+if (process.env.HERE_TEST_LIVE_END === "1") {
+  // Keep this fixture entirely isolated from the real broadcasting app.
+  const mate = require("../../dist-electron/main/live-end.js");
+  const { dialog } = require("electron");
+  const started = Math.floor(Date.now() / 1000) - 180;
+  systemPreferences.isTrustedAccessibilityClient = () => true;
+  dialog.showMessageBox = async () => ({ response: 1 });
+  mate.runMate = async (_packaged, args) => {
+    if (args[0] === "inspect") return { status: "live", pid: 101, started, elapsed: 180, account: "模拟主播" };
+    if (JSON.stringify(args) !== JSON.stringify(["end", "101", String(started), "模拟主播"])) throw Error("Unexpected target");
+    return { status: "ended" };
+  };
+}
 require("../../dist-electron/main/main.js");

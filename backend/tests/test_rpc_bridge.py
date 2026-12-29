@@ -10,6 +10,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -24,6 +25,7 @@ os.environ["HERE_PROJECT_ROOT"] = str(_BACKEND_ROOT)
 sys.path.insert(0, str(_BACKEND_ROOT))
 
 import rpc_bridge  # noqa: E402
+from core.life.engine import DailyLifePlan, LifeBlock  # noqa: E402
 from core.messaging.messages import AgentDialogMessage  # noqa: E402
 from core.sprite.character_profile import default_character_profile  # noqa: E402
 from infrastructure.asset_paths import UnsafeSpritePrefixError  # noqa: E402
@@ -41,6 +43,30 @@ class RpcBridgeTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.backend.shutdown()
+
+    def test_live_schedule_limits_the_public_context_and_uses_local_day(self) -> None:
+        life = self.backend.life
+        life.timezone = "Asia/Shanghai"
+        plan = DailyLifePlan(
+            date="2026-12-29",
+            observations=["private observation"],
+            pending_promises=["private promise"],
+            reflections=["private reflection"],
+            blocks=[
+                LifeBlock("09:00", "10:00", "剪视频", location="private", goal="private", mood="专注"),
+                LifeBlock("20:00", "21:00", "散步"),
+            ],
+        )
+        with patch.object(life, "_load_plan", return_value=plan):
+            day = life.live_schedule("here", datetime(2026, 12, 29, 3, tzinfo=timezone.utc))
+            self.assertEqual(day, {
+                "date": "2026-12-29", "timezone": "Asia/Shanghai",
+                "blocks": [{"start": "09:00", "end": "10:00", "activity": "剪视频", "mood": "专注"}],
+            })
+            late = life.live_schedule("here", datetime(2026, 12, 29, 20, 59, tzinfo=timezone.utc))
+            self.assertEqual(len(late["blocks"]), 2)
+            morning = life.live_schedule("here", datetime(2026, 12, 29, 21, tzinfo=timezone.utc))
+            self.assertEqual(morning["blocks"], [])
 
     def test_dispatch_method_names_match_snapshot(self) -> None:
         expected = {
@@ -80,6 +106,7 @@ class RpcBridgeTests(unittest.TestCase):
             "prepare_asr",
             "save_messaging",
             "save_storage",
+            "live_schedule",
             "resolve_assets",
         }
         self.assertEqual(set(rpc_bridge.RPC_METHOD_NAMES), expected)

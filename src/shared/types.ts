@@ -1,3 +1,4 @@
+import type { LiveClip, LiveControl, LiveStage, LiveTurn } from "./live";
 import type { RealtimeConnection } from "./realtime-types";
 import type { BackendEvent, DesktopState } from "./backend-types";
 
@@ -8,6 +9,20 @@ export interface Attachment {
 }
 
 export interface HereDesktopApi {
+  live: {
+    connect(room: string): Promise<void>;
+    disconnect(): Promise<void>;
+    end(minutes?: number): Promise<void>;
+    cancelPlan(): Promise<void>;
+    plan(): Promise<LiveControl>;
+    played(id: string): Promise<void>;
+    canEnd: boolean;
+    stage(media: LiveStage): Promise<void>;
+    reply(turn: LiveTurn & { id: string }): Promise<LiveClip>;
+    speaking(active: boolean): Promise<void>;
+    cancel(): Promise<void>;
+    stop(): Promise<void>;
+  };
   requestMicrophone: () => Promise<void>;
   startRealtime: () => Promise<RealtimeConnection>;
   stopRealtime: () => Promise<void>;

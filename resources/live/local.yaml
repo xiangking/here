@@ -1,0 +1,9 @@
+port: "19517"
+api:
+  cli_auto_update: false
+cookie:
+  use_stored: false
+websocket:
+  path: "/ws"
+log:
+  level: "error"
