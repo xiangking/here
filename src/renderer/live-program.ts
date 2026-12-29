@@ -1,10 +1,9 @@
-import { canAutoReply, type LiveContext, type LiveNotice, type LivePost, type LiveTurn } from "../shared/live";
+import { canAutoReply, recentNotices, type LiveContext, type LiveNotice, type LivePost, type LiveTurn } from "../shared/live";
 import { liveDay } from "./live-day";
 
 // Room events are consumed at playback. Conversation history lives on the voice socket.
 export class LiveProgram {
-  private seen = new Map<string, number>();
-  private pool: Array<LiveNotice & { at: number }> = [];
+  private pool: LiveNotice[] = [];
   private started = false;
   private pauseUntil = 0;
   private lastThanks = -Infinity;
@@ -28,16 +27,12 @@ export class LiveProgram {
     if (!automatic) return;
     if (kind === "gift" && thank) {
       this.gifts++;
-      if (this.giftDetails.length < 6) this.giftDetails.push({ name, text });
+      this.giftDetails.push({ name, text });
+      this.giftDetails = recentNotices(this.giftDetails, "gift");
     }
     if (kind !== "comment" || !canAutoReply(text)) return;
-    const key = text.normalize("NFKC").toLowerCase().replace(/[\p{P}\s]/gu, "")
-      .replace(/^[哈嘿呵]+|[哈嘿呵啊呀哦啦呢哇嘛]+$/gu, "");
-    if (key.length < 2 || now < (this.seen.get(key) ?? 0)) return;
-    if (this.seen.size >= 500) this.seen.delete(this.seen.keys().next().value!);
-    this.seen.set(key, now + 120_000);
-    this.pool = this.pool.filter(c => c.name !== name).slice(-5);
-    this.pool.push({ name, text, at: now });
+    this.pool.push({ name, text });
+    this.pool = recentNotices(this.pool, "comment");
     this.pauseUntil = Math.min(this.pauseUntil, now + 1200);
   }
 
@@ -49,7 +44,7 @@ export class LiveProgram {
     return {
       kind: this.started ? "hosting" : "opening",
       text: "",
-      comments: this.pool.filter(c => now - c.at < 90_000).map(({ name, text }) => ({ name, text })),
+      comments: [...this.pool],
       giftGroups,
       gifts: giftGroups ? [...this.giftDetails] : [],
     };
@@ -57,7 +52,10 @@ export class LiveProgram {
 
   begin(turn: LiveTurn) {
     this.started = true;
-    this.pool = this.pool.filter(c => !turn.comments?.some(item => item.text === c.text) && !(turn.kind === "comment" && turn.text === c.text));
+    // Events arriving between request and playback belong to the next turn,
+    // even when their text is identical to something already sent.
+    const sent = new Set(turn.comments);
+    this.pool = this.pool.filter(c => !sent.has(c) && !(turn.kind === "comment" && turn.text === c.text));
   }
 
   context(now = Date.now()): LiveContext {
@@ -68,7 +66,8 @@ export class LiveProgram {
     const thanked = /谢谢|感谢|多谢/.test(transcript) ? Math.min(this.gifts, turn.giftGroups ?? 0) : 0;
     if (thanked) {
       this.gifts -= thanked;
-      this.giftDetails.splice(0, thanked);
+      // Older details may already have rolled off during playback.
+      this.giftDetails = this.gifts ? this.giftDetails.slice(-this.gifts) : [];
       this.lastThanks = now;
     }
     this.pauseUntil = now + (turn.kind === "opening" ? 250 : /[？?][”」]?$/u.test(transcript.trim()) ? 2200 : 850);

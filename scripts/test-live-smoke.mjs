@@ -113,6 +113,8 @@ try {
   await publish({ method: "WebcastChatMessage", user: { nickname: "路人" }, content: "路过看看" });
   await publish(post);
   await publish(post);
+  const reactions = ["刚回家", "猫呢", "😻", "哈哈哈哈哈", "好", "再拍一段吧"];
+  for (const content of reactions) await publish({ ...post, content });
   assert.equal(requests.length, 2);
   const light = { method: "WebcastLightGiftMessage", common: { msgId: "5432" }, giftInfo: { giftId: "12" } };
   await publish(light);
@@ -120,9 +122,10 @@ try {
   await page.getByText(/待致谢 1 组/).waitFor();
   await page.getByText("正在分享日常").waitFor();
   await checkVoice();
-  assert.equal(await page.locator(".live-post.comment").count(), 2);
+  assert.equal(await page.locator(".live-post.comment").count(), 2 + reactions.length);
   assert.equal(requests[1], "## 直播间\n\n直播已开始。");
   assert.match(requests[2], /### 新弹幕\n- 路人：路过看看\n- 测试观众小周：新视频剪好了吗\?/);
+  assert.ok(requests[2].includes(reactions.map(text => "- 测试观众小周：" + text).join("\n")));
   assert.match(requests[2], /### 收到礼物\n- 观众送出了礼物/);
   assert.doesNotMatch(requests[2], /窗边那只猫/);
   assert.doesNotMatch(await stage.locator("body").innerText(), /测试观众|新视频/);

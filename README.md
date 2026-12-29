@@ -130,7 +130,7 @@ Open **⋮ → 直播模式** in the call window. This ends the private call and
 
 here reads public comments, arrivals and gifts directly from Douyin. All you need to connect is a room ID or link. No extra chat software or chat access key is required.
 
-Auto hosting is off by default and uses realtime API quota while active. The model receives selected character details, filtered schedule entries, the planned duration if enabled, and Markdown updates with elapsed time, up to six recent eligible comments, display names and gift details. Manually selected comments also go to the voice service. Screen comments for sensitive content before broadcasting. Live mode keeps private chat and long-term memory out of the live conversation and sends no text to the room.
+Auto hosting is off by default and uses realtime API quota while active. The model receives selected character details, filtered schedule entries, the planned duration if enabled, and Markdown updates with elapsed time, new comments, display names and gift details. The host can see follow-up messages and emoji and choose what to respond to. During bursts, here keeps the latest complete comments and reserves separate space for gift details, summarizing any overflow by count. Manually selected comments also go to the voice service. Screen comments for sensitive content before broadcasting. Live mode keeps private chat and long-term memory out of the live conversation and sends no text to the room.
 
 </details>
 

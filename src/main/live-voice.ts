@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import type { BackendState } from "../shared/backend-types";
-import { canAutoReply, type LiveClip, type LiveTurn } from "../shared/live";
+import { canAutoReply, recentNotices, type LiveClip, type LiveTurn } from "../shared/live";
 import { DEFAULT_AUDIO_REALTIME_MODEL, OMNI_WORKSPACE_MODEL, realtimeVoiceOptions, realtimeVoiceOverride } from "../shared/realtime-voice-catalog";
 
 // Keep personal chat and relationship memories out of the public broadcast.
@@ -44,12 +44,12 @@ export function liveScript(state: BackendState, turn: LiveTurn, timing?: LiveTim
 
   const opening = turn.kind === "opening";
   const parts = opening ? ["## 直播间", "直播已开始。"] : ["## 直播间动态"];
-  const comments = (turn.comments ?? []).filter(c => canAutoReply(c.text)).slice(-6);
+  const comments = recentNotices((turn.comments ?? []).filter(c => canAutoReply(c.text)), "comment");
   if (comments.length) {
     parts.push("### 新弹幕\n" + comments.map(c => "- " + publicLabel(c.name, "观众") + "：" + c.text).join("\n"));
   }
   if (turn.giftGroups) {
-    const gifts = (turn.gifts ?? []).slice(0, Math.min(6, turn.giftGroups)).map(g =>
+    const gifts = recentNotices((turn.gifts ?? []).slice(0, turn.giftGroups), "gift").map(g =>
       "- " + publicLabel(g.name, "观众") + "送出了" + publicLabel(g.text.replace(/^送出/, ""), "礼物"));
     if (turn.giftGroups > gifts.length) gifts.push("- 另收到 " + (turn.giftGroups - gifts.length) + " 组礼物");
     parts.push("### 收到礼物\n" + gifts.join("\n"));
