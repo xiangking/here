@@ -61,7 +61,7 @@
 
 ## 抖音直播模式
 
-**抖音直播实录 · 0:21 · 中文有声**　[下载 MP4](docs/assets/demo/here-douyin.mp4?raw=true)
+**抖音直播实录 · 0:21 · 中文有声**　点播放器右下角的扬声器开启声音。　[下载 MP4](docs/assets/demo/here-douyin.mp4?raw=true)
 
 https://github.com/user-attachments/assets/3a9bb081-0cfc-4040-b64e-964d411d489b
 

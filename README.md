@@ -61,7 +61,7 @@ To use a local Hermes Agent or choose a speech synthesis service, [compare voice
 
 ## Douyin live mode
 
-**Douyin live recording · 0:21 · Mandarin audio** · [Download MP4](docs/assets/demo/here-douyin.mp4?raw=true)
+**Douyin live recording · 0:21 · Mandarin audio** · Click the speaker icon to unmute. · [Download MP4](docs/assets/demo/here-douyin.mp4?raw=true)
 
 https://github.com/user-attachments/assets/3a9bb081-0cfc-4040-b64e-964d411d489b
 
