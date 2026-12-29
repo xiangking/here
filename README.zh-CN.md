@@ -61,10 +61,9 @@
 
 ## 抖音直播模式
 
-<p align="center">
-  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><img src="docs/assets/demo/here-douyin.jpg" width="100%" alt="抖音直播实录，点击观看 here 语音回应弹幕"></a><br>
-  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><b>▶ 抖音直播实录 · 0:21 · 中文有声</b></a> · <a href="docs/assets/demo/here-douyin.mp4">MP4</a>
-</p>
+**抖音直播实录 · 0:21 · 中文有声**　[下载 MP4](docs/assets/demo/here-douyin.mp4?raw=true)
+
+https://github.com/user-attachments/assets/3a9bb081-0cfc-4040-b64e-964d411d489b
 
 观众问「是程序员吗？」听听 here 怎么回答。
 

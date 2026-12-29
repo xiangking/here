@@ -61,10 +61,9 @@ To use a local Hermes Agent or choose a speech synthesis service, [compare voice
 
 ## Douyin live mode
 
-<p align="center">
-  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><img src="docs/assets/demo/here-douyin.jpg" width="100%" alt="Watch here answer a viewer’s question on Douyin"></a><br>
-  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><b>▶ Watch the Douyin stream · 0:21 · Mandarin audio</b></a> · <a href="docs/assets/demo/here-douyin.mp4">MP4</a>
-</p>
+**Douyin live recording · 0:21 · Mandarin audio** · [Download MP4](docs/assets/demo/here-douyin.mp4?raw=true)
+
+https://github.com/user-attachments/assets/3a9bb081-0cfc-4040-b64e-964d411d489b
 
 A viewer asks, “Are you a programmer?” Hear how here replies.
 
