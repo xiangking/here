@@ -128,7 +128,7 @@ Open **⋮ → 直播模式** in the call window. This ends the private call and
 <details>
 <summary>Room connection and data shared with the voice service</summary>
 
-Apple Silicon Macs include the [douyinLive](https://github.com/jwwsjlm/douyinLive) relay with a temporary access key. On other platforms run a compatible local relay and set `HERE_DOUYIN_PORT` and, if needed, `HERE_DOUYIN_KEY`.
+here reads public comments, arrivals and gifts directly from Douyin. All you need to connect is a room ID or link. No extra chat software or chat access key is required.
 
 Auto hosting is off by default and uses realtime API quota while active. The model receives selected character details, filtered schedule entries, the planned duration if enabled, and Markdown updates with elapsed time, up to six recent eligible comments, display names and gift details. Manually selected comments also go to the voice service. Screen comments for sensitive content before broadcasting. Live mode keeps private chat and long-term memory out of the live conversation and sends no text to the room.
 
@@ -221,7 +221,9 @@ See the [configuration guide](docs/configuration.md) for provider examples.
 
 The [Electron renderer](src/renderer/) uses TypeScript and Vite. It talks to the [main process](src/main/) via [preload](src/preload/). The main process calls character, memory and model services through the [Python bridge](backend/bridge/). A separate [Electron utility process](src/main/realtime-worker.ts) runs `qwen-audio-agent` 2.2.0 for live calls.
 
-Install Node.js 22.22.2+, 24.15.0+ or 26+, plus [uv](https://docs.astral.sh/uv/). From the repository root:
+Install Node.js 22.22.2+, 24.15.0+ or 26+, [uv](https://docs.astral.sh/uv/) and [Go](https://go.dev/dl/) 1.27.4+. Development and packaging commands compile the built-in live module automatically. Packaged apps run without Go installed.
+
+From the repository root:
 
 ```bash
 npm ci

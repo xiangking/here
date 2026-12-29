@@ -7,19 +7,13 @@ import { _electron } from "playwright";
 import { WebSocketServer } from "ws";
 
 const data = await mkdtemp(join(tmpdir(), "here-live-test-"));
-const relay = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 const voice = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-await Promise.all([relay, voice].map(server => new Promise(ready => server.once("listening", ready))));
-let publish;
+await new Promise(ready => voice.once("listening", ready));
+const publish = value => app.evaluate(({ app }, event) => app.emit("fixture-room", event), value);
 const requests = [];
 let sessions = 0;
 const errors = [];
 let app, page;
-relay.on("connection", (socket, req) => {
-  assert.equal(req.url, "/ws/123456");
-  publish = value => socket.send(JSON.stringify(value));
-  publish({ event: "live_status", status: "offline", live: false });
-});
 const line = "今天剪到一半发现，窗边那只猫比我还会找镜头。";
 const gratitude = "谢谢大家的礼物呀，咱们接着说。";
 voice.on("connection", (socket, req) => {
@@ -63,7 +57,7 @@ try {
   app = await _electron.launch({
     executablePath: createRequire(import.meta.url)("electron"),
     args: [resolve("tests/fixtures/realtime-app.cjs")],
-    env: { ...process.env, HERE_TEST_LIVE_END: "1", HERE_SMOKE_DATA: data, VITE_DEV_SERVER_URL: "", HERE_DOUYIN_PORT: String(relay.address().port) },
+    env: { ...process.env, HERE_TEST_LIVE_END: "1", HERE_SMOKE_DATA: data, VITE_DEV_SERVER_URL: "" },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -106,23 +100,23 @@ try {
   await page.fill("#live-id", "https://live.douyin.com/123456");
   await page.click("#live-connect");
   await page.getByText("等待开播").waitFor();
-  publish({ event: "live_status", status: "online", live: true });
+  await publish({ event: "live_status", status: "online", live: true });
   await page.getByText("接收中").waitFor();
   await page.click("label:has(#live-auto)");
   const user = { nickname: "测试观众小周" };
-  publish({ method: "WebcastMemberMessage", user });
+  await publish({ method: "WebcastMemberMessage", user });
 
   const post = { method: "WebcastChatMessage", user, content: "新视频剪好了吗？" };
 
   await page.getByText("正在说开场白").waitFor();
   await checkVoice();
-  publish({ method: "WebcastChatMessage", user: { nickname: "路人" }, content: "路过看看" });
-  publish(post);
-  publish(post);
+  await publish({ method: "WebcastChatMessage", user: { nickname: "路人" }, content: "路过看看" });
+  await publish(post);
+  await publish(post);
   assert.equal(requests.length, 2);
   const light = { method: "WebcastLightGiftMessage", common: { msgId: "5432" }, giftInfo: { giftId: "12" } };
-  publish(light);
-  publish(light);
+  await publish(light);
+  await publish(light);
   await page.getByText(/待致谢 1 组/).waitFor();
   await page.getByText("正在分享日常").waitFor();
   await checkVoice();
@@ -143,14 +137,14 @@ try {
   await page.click("label:has(#live-auto)");
   await page.locator(".live-post.comment").last().click();
   await checkVoice();
-  publish({ event: "live_status", status: "ended", live: false });
+  await publish({ event: "live_status", status: "ended", live: false });
   await page.getByText("等待开播").waitFor();
   await speakingStage.waitFor({ state: "detached" });
   if (process.platform === "darwin") {
     await page.click("#live-schedule");
     await page.getByText(/最迟 3:18/).waitFor();
     await page.click("label:has(#live-auto)");
-    publish({ event: "live_status", status: "online", live: true });
+    await publish({ event: "live_status", status: "online", live: true });
     await page.getByText("抖音直播已结束 · 主播关播", {exact:true}).waitFor();
     assert.equal(await page.locator("#live-auto").isChecked(), false);
     assert.equal(await page.locator("#live-id").isDisabled(), false);
@@ -171,9 +165,7 @@ try {
   throw error;
 } finally {
   await app?.close();
-  for (const server of [relay, voice]) {
-    for (const client of server.clients) client.terminate();
-    server.close();
-  }
+  for (const client of voice.clients) client.terminate();
+  voice.close();
   await rm(data, { recursive: true, force: true });
 }

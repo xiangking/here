@@ -24,7 +24,9 @@ export class LiveSession {
       this.emit(event);
     });
     try {
-      await room.connect(id, app.isPackaged ? join(process.resourcesPath, "live") : join(__dirname, "../../resources/live"));
+      const resources = app.isPackaged ? join(process.resourcesPath, "live")
+        : join(__dirname, "../../dist/live", process.platform + "-" + process.arch);
+      room.connect(id, resources);
     } catch (error) {
       if (this.room !== room) return;
       this.disconnect();

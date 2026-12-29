@@ -128,7 +128,7 @@
 <details>
 <summary>弹幕连接与发送给语音服务的数据</summary>
 
-Apple Silicon Mac 版内置来自听月的 [douyinLive](https://github.com/jwwsjlm/douyinLive) 组件，使用临时访问密钥。其他平台可在本机运行兼容服务，通过 `HERE_DOUYIN_PORT` 指定端口，按需设置 `HERE_DOUYIN_KEY`。
+here 直接接收抖音直播间的公开弹幕、进场和礼物通知。输入房间号或链接即可连接，无需另装弹幕软件或配置密钥。
 
 自动主持默认关闭，开启后持续消耗实时语音额度。系统指令包含部分角色资料、过滤后的日程和已启用的计划时长。每轮用 Markdown 追加计时、最近 90 秒内最多 6 条符合条件的新短评、公开昵称及礼物信息。手动选择的评论也会发给语音服务。自动筛选可能遗漏个人信息，请留意公开播出的内容。直播对话不读取私人聊天，也不写入长期记忆。here 不向直播间发送文字。
 
@@ -198,7 +198,9 @@ Qwen3.8 Omni 需要工作空间专属地址。实时音色与 TTS 音色分别�
 
 桌面界面由 Electron、TypeScript 和 Vite 构建。[渲染进程](src/renderer/) 通过 [preload](src/preload/) 与 [主进程](src/main/) 通信。主进程通过 [Python 桥接层](backend/bridge/) 调用角色、记忆和模型服务。实时语音另由 [Electron 工具进程](src/main/realtime-worker.ts) 运行 `qwen-audio-agent` 2.2.0。
 
-安装 Node.js 22.22.2+、24.15.0+ 或 26+，以及 [uv](https://docs.astral.sh/uv/)。在项目根目录执行：
+安装 Node.js 22.22.2+、24.15.0+ 或 26+、[uv](https://docs.astral.sh/uv/) 和 [Go](https://go.dev/dl/) 1.27.4+。开发和打包命令会自动编译内置的直播模块。使用安装包无需安装 Go。
+
+在项目根目录执行：
 
 ```bash
 npm ci
