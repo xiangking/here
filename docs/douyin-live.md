@@ -4,6 +4,8 @@
 
 here reads public comments, arrivals and gifts and hosts the stream in Mandarin. Douyin Webcast Mate or OBS sends the video and audio to viewers. For a private preview, follow just the first section. The controls are in Chinese.
 
+[▶ Watch the Douyin stream · 0:21 · Mandarin audio](assets/demo/here-douyin.mp4?raw=true)
+
 ## Preview the host
 
 Save your DashScope key, model and voice under **Settings → Voice mode → Realtime voice**. [See an example](../README.md#quick-start).

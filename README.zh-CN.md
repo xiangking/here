@@ -61,9 +61,19 @@
 
 ## 抖音直播模式
 
+<p align="center">
+  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><img src="docs/assets/demo/here-douyin.jpg" width="100%" alt="抖音直播实录，点击观看 here 语音回应弹幕"></a><br>
+  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><b>▶ 抖音直播实录 · 0:21 · 中文有声</b></a> · <a href="docs/assets/demo/here-douyin.mp4">MP4</a>
+</p>
+
+观众问「是程序员吗？」听听 here 怎么回答。
+
 here 偶尔回家做做自媒体。打开自动主持，她会主动打招呼，聊聊今天的经历，挑感兴趣的弹幕接话，也会顺口感谢送礼的观众。直播间安静下来，她还能接着讲自己的故事。
 
 在通话窗口点 **右上角 ⋮ → 直播模式 → 说开场白**，就能在开播前试听。进入直播模式会结束私人通话并停止麦克风输入。试听会消耗实时语音额度。
+
+<details>
+<summary>查看操作台和观众画面示例</summary>
 
 <p align="center">
   <img src="docs/assets/readme/live-desk.png" width="49%" alt="主播操作台，示例弹幕和礼物来自模拟房间">
@@ -71,6 +81,8 @@ here 偶尔回家做做自媒体。打开自动主持，她会主动打招呼，
 </p>
 
 <p align="center"><sub>左侧是操作台，使用模拟弹幕和礼物。右侧是观众看到的竖屏画面。</sub></p>
+
+</details>
 
 - **连接房间**　填入抖音房间号或链接，点 **连接**。here 内置弹幕接收功能，无需另装软件或配置弹幕密钥。可以点选评论回复，也可以开启 **自动主持**。
 - **公开开播**　在抖音直播伴侣或 OBS 中采集 **here · 直播画面** 和应用声音。操作台上的口播文字不会出现在观众窗口。

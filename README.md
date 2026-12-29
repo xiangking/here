@@ -61,9 +61,19 @@ To use a local Hermes Agent or choose a speech synthesis service, [compare voice
 
 ## Douyin live mode
 
+<p align="center">
+  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><img src="docs/assets/demo/here-douyin.jpg" width="100%" alt="Watch here answer a viewer’s question on Douyin"></a><br>
+  <a href="docs/assets/demo/here-douyin.mp4?raw=true"><b>▶ Watch the Douyin stream · 0:21 · Mandarin audio</b></a> · <a href="docs/assets/demo/here-douyin.mp4">MP4</a>
+</p>
+
+A viewer asks, “Are you a programmer?” Hear how here replies.
+
 Your character can host a stream in Mandarin, share stories from the day, answer comments and thank viewers for gifts. When chat goes quiet, the host can keep talking.
 
 From the call window, choose **⋮ → 直播模式 → 说开场白** to preview an opening before going live. The controls are in Chinese. Entering live mode ends your private call and stops microphone input. Previews use realtime voice quota.
+
+<details>
+<summary>View the operator panel and audience window</summary>
 
 <p align="center">
   <img src="docs/assets/readme/live-desk.png" width="49%" alt="Operator controls with simulated chat and a gift">
@@ -71,6 +81,8 @@ From the call window, choose **⋮ → 直播模式 → 说开场白** to previe
 </p>
 
 <p align="center"><sub>Left, the operator panel with simulated chat and gifts. Right, the portrait window viewers see.</sub></p>
+
+</details>
 
 - **Connect a room.** Enter the Douyin room ID or link and click **连接**. The built-in reader needs no extra chat software or chat credentials. Click a comment for a voice reply or turn on **自动主持** for automatic hosting.
 - **Go live.** Capture the **here · 直播画面** window and app audio in Douyin Webcast Mate or OBS. The transcript stays on the operator panel.
