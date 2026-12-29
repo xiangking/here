@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src here-local: 'self'; img-src here-local: 'self'; connect-src 'self' ws://127.0.0.1:*">
+  <title>here · 直播画面</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    body { -webkit-app-region: drag; }
+    /* Scale the original pixel-sized call chrome along with the 9:16 capture. */
+    #live-stage {
+      zoom: calc(100vw / 360px);
+      padding: 0;
+      grid-template-rows: 100%;
+      pointer-events: none;
+    }
+    #live-stage .call-character-media { inset: var(--call-header-height) 0 var(--call-controls-height); }
+    #live-stage .call-identity strong { font-size: 13px; line-height: 16px; }
+    #live-stage .call-identity span { font-size: 9px; line-height: 12px; }
+    #live-stage .call-identity span::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-right: 2px;
+    }
+    #live-stage.is-speaking .call-microphone-icon { color: var(--cyan); }
+  </style>
+  <script type="module" src="./live-stage.ts"></script>
+</head>
+<body>
+  <main id="live-stage" class="app-shell call-layout">
+    <div class="stage call-mode">
+      <section class="call-screen">
+        <div class="call-character-media">
+          <video class="sprite-video is-hidden" muted autoplay loop playsinline></video>
+          <img class="sprite-image is-hidden" alt="">
+        </div>
+        <header class="call-header">
+          <span class="call-header-button" aria-hidden="true"><i data-lucide="chevron-down"></i></span>
+          <div class="call-identity"><strong></strong><span>AI 直播</span></div>
+          <div class="call-header-actions" aria-hidden="true">
+            <span class="call-header-button"><svg class="call-glyph call-pixel-glyph call-glyph-participants" data-call-pixel-icon="participants"></svg></span>
+            <span class="call-header-button"><svg class="call-glyph call-pixel-glyph call-glyph-more" data-call-pixel-icon="more"></svg></span>
+          </div>
+        </header>
+        <footer class="call-controls" aria-hidden="true">
+          <span class="call-control" data-call-toggle="camera"><i data-lucide="switch-camera"></i></span>
+          <span class="call-control" data-call-toggle="video"><span class="call-video-icon"><i data-lucide="video"></i></span></span>
+          <span class="call-control call-end"><svg class="call-glyph call-pixel-glyph call-glyph-hangup" data-call-pixel-icon="hangup"></svg></span>
+          <span class="call-control" data-call-toggle="microphone"><span class="call-microphone-icon"><i data-lucide="mic"></i></span></span>
+          <span class="call-control" data-call-toggle="speaker"><i data-lucide="volume-2"></i></span>
+        </footer>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

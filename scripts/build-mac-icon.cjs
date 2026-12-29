@@ -9,6 +9,7 @@ module.exports = ({ electronPlatformName, packager }) => {
   const source = join(packager.projectDir, "src/renderer/public/assets/icon.png");
   const output = join(packager.projectDir, "dist/mac");
   mkdirSync(output, { recursive: true });
+  execFileSync("swiftc", ["-O", join(packager.projectDir, "native/DouyinEnd.swift"), "-o", join(output, "douyin-end")]);
   const temp = mkdtempSync(join(output, "icon-"));
   try {
     const iconset = join(temp, "here.iconset");

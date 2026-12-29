@@ -13,7 +13,26 @@ function normalizeInvokeError(error: unknown): Error {
   return new Error(normalized || "远程调用失败。");
 }
 
+async function liveInvoke<T>(action: string, value?: unknown): Promise<T> {
+  try { return await ipcRenderer.invoke("live:" + action, value); }
+  catch (error) { throw normalizeInvokeError(error); }
+}
+
 const api: HereDesktopApi = {
+  live: {
+    connect: room => liveInvoke("connect", room),
+    disconnect: () => liveInvoke("disconnect"),
+    end: minutes => liveInvoke("end", minutes),
+    cancelPlan: () => liveInvoke("cancel-plan"),
+    plan: () => liveInvoke("plan"),
+    played: id => liveInvoke("played", id),
+    canEnd: process.platform === "darwin",
+    stage: media => liveInvoke("stage", media),
+    reply: turn => liveInvoke("reply", turn),
+    speaking: active => liveInvoke("speaking", active),
+    cancel: () => liveInvoke("cancel"),
+    stop: () => liveInvoke("stop"),
+  },
   requestMicrophone: async () => {
     try { await ipcRenderer.invoke("realtime:microphone"); }
     catch (error) { throw normalizeInvokeError(error); }

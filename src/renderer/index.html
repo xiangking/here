@@ -111,6 +111,9 @@
           <button class="popover-action" data-call-action="history" type="button">
             <i data-lucide="messages-square"></i><span>对话记录</span>
           </button>
+          <button class="popover-action" data-call-action="live" type="button">
+            <i data-lucide="radio"></i><span>直播模式</span>
+          </button>
           <button class="popover-action" data-call-action="life" type="button">
             <i data-lucide="calendar-days"></i><span>生活日程</span>
           </button>
@@ -161,6 +164,57 @@
         <span class="loading-line"></span>
       </div>
     </main>
+
+    <dialog id="live-desk" class="workspace-dialog compact-dialog" aria-labelledby="live-title">
+      <div class="workspace-shell">
+        <header class="workspace-header">
+          <div><span class="workspace-kicker" id="live-host"></span><h1 id="live-title">直播模式</h1></div>
+          <button id="live-stage" class="text-button" title="打开独立竖屏，供直播伴侣采集"><i data-lucide="monitor-play"></i>观众画面</button>
+          <button id="live-close" class="icon-button dialog-close" title="退出直播模式，保留定时关播"><i data-lucide="x"></i></button>
+        </header>
+        <form id="live-room">
+          <label class="field"><input id="live-id" aria-label="抖音房间号" placeholder="抖音房间号或直播间链接" required maxlength="512"></label>
+          <button id="live-connect" class="primary-button" type="submit">连接</button>
+        </form>
+        <section id="live-controls" hidden>
+          <div class="live-duration">
+            <label for="live-minutes">计划直播</label>
+            <input id="live-minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="3" required>
+            <span>分钟</span>
+            <button id="live-schedule" class="text-button" title="按直播伴侣开播时间计算，超时 10% 自动关播">启用定时</button>
+            <button id="live-end" class="danger-button">结束直播</button>
+          </div>
+          <div id="live-countdown"></div>
+          <div id="live-result" role="status"></div>
+        </section>
+        <div class="live-toolbar">
+          <span id="live-status" role="status">本地试播</span>
+          <label title="接通后自动开场、分享日常，可回应新短评。筛选后的公开昵称和互动内容会发送给实时语音模型，持续消耗额度">自动主持<span class="toggle"><input id="live-auto" type="checkbox"><span></span></span></label>
+          <label title="收到送礼通知后，当前小段讲完优先道谢。连送合并，可能读出公开昵称">礼物致谢<span class="toggle"><input id="live-thanks" type="checkbox" disabled checked><span></span></span></label>
+        </div>
+        <div id="live-gifts" role="status" hidden></div>
+        <div id="live-feed" class="history-list" aria-label="互动记录">
+          <div class="empty-state">
+            <strong>今天，想跟大家聊聊吗？</strong>
+            <span>可以先试听开场白<br>连接后打开自动主持，或点评论回复</span>
+          </div>
+        </div>
+        <footer class="workspace-footer">
+          <div id="live-output" aria-live="polite">
+            <i data-lucide="audio-lines"></i><span id="live-voice"></span>
+            <button class="text-button" id="live-skip" disabled>跳过</button>
+          </div>
+          <div class="live-preview">
+            <span>根据自己的日常自由分享</span>
+            <button class="text-button" id="live-opening">说开场白</button>
+          </div>
+          <form id="live-test">
+            <label class="field"><input id="live-text" aria-label="模拟评论" placeholder="模拟评论，如「新视频剪好了吗？」" maxlength="200" required></label>
+            <button class="primary-button" type="submit">试播</button>
+          </form>
+        </footer>
+      </div>
+    </dialog>
 
     <dialog id="settings-dialog" class="workspace-dialog">
       <div class="workspace-shell">

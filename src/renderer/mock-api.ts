@@ -202,6 +202,15 @@ export function createMockApi(): HereDesktopApi {
   };
   return {
     requestMicrophone: async () => {},
+    live: {
+      canEnd: false, cancelPlan: async () => {}, played: async () => {},
+      plan: async () => ({ kind: "control", message: "" }),
+      end: async () => { throw new Error("请在抖音直播伴侣中关播"); },
+      connect: async () => { throw new Error("请在 here 桌面应用中连接直播间"); },
+      stage: async () => { throw new Error("请在 here 桌面应用中打开画面"); },
+      reply: async () => { throw new Error("请在 here 桌面应用中使用语音"); },
+      cancel: async () => {}, disconnect: async () => {}, stop: async () => {}, speaking: async () => {},
+    },
     startRealtime: async () => { throw new Error("实时语音需要在 here 桌面应用中启动。"); },
     stopRealtime: async () => {},
     getState: async () => structuredClone(state),

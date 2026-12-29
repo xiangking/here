@@ -7,5 +7,11 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, "dist/renderer"),
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        index: resolve(__dirname, "src/renderer/index.html"),
+        stage: resolve(__dirname, "src/renderer/live-stage.html"),
+      },
+    },
   },
 });

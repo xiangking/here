@@ -14,6 +14,8 @@ import type {
 } from "../shared/backend-types";
 import type { Attachment, HereDesktopApi } from "../shared/types";
 import { createMockApi } from "./mock-api";
+import { createLiveDesk } from "./live-desk";
+import type { LiveEvent } from "../shared/live";
 import { RealtimeVoice } from "./realtime-voice";
 import { isVideoSprite, selectDisplaySprite } from "./sprite-media";
 import { applyLocale, observeLocale, setLocale } from "./i18n";
@@ -47,6 +49,7 @@ import {
 } from "./settings-html";
 const api: HereDesktopApi = window.hereDesktop || createMockApi();
 
+const liveDesk = createLiveDesk(api);
 let state: DesktopState;
 let attachments: Attachment[] = [];
 let spriteTimer: number | null = null;
@@ -1659,6 +1662,8 @@ function setChatBusy(busy: boolean): void {
 }
 
 function handleBackendEvent(message: BackendEvent): void {
+  if (message.event === "live") return liveDesk.receive(message.payload as LiveEvent);
+  if (liveDesk.active && ["audio", "transcript", "bgm"].includes(message.event)) return;
   const payload = message.payload as Record<string, unknown>;
   if (message.event === "sprite_ready") {
     void applyGeneratedSprite(String(payload.request_id), String(payload.path || ""), Number(payload.scale || 1))
@@ -1946,10 +1951,25 @@ function wireEvents(): void {
     characterMenu.classList.add("is-hidden");
     callTools.classList.toggle("is-hidden");
   });
-  callTools.addEventListener("click", (event) => {
+  callTools.addEventListener("click", async (event) => {
     const action = (event.target as Element).closest<HTMLElement>("[data-call-action]")?.dataset.callAction;
     if (!action) return;
     callTools.classList.add("is-hidden");
+    if (action === "live") {
+      try {
+        if (asrStarting) throw new Error("请等语音输入启动完成");
+        if (realtimeVoice.active) await stopRealtimeVoice();
+        if (asrRunning) { await api.backendCall("stop_asr"); setAsrUiRunning(false); }
+        if (chatBusy) await api.stopMessage();
+        clearClassicAudio();
+        const schedule = await api.backendCall<Record<string, unknown>>("live_schedule").catch(() => state.life_plan);
+        liveDesk.open(state.active_character_name, schedule);
+        if (backgroundAudio && !backgroundAudio.paused) {
+          backgroundAudio.pause();
+          $("#live-desk").addEventListener("close", () => void backgroundAudio?.play().catch(() => {}), { once: true });
+        }
+      } catch (error) { setBusy((error as Error).message, true); }
+    }
     if (action === "history") { renderHistory(); historyDialog.showModal(); }
     if (action === "life") { renderLife(); lifeDialog.showModal(); }
     if (action === "settings") openSettings();

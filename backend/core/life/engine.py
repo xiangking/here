@@ -127,6 +127,24 @@ class LifeEngine:
         day_s = day.isoformat() if isinstance(day, date) else str(day)
         return self.memory_store.agent_home(character_name) / "life" / f"{day_s}.json"
 
+    def live_schedule(self, character_name: str, now: datetime | None = None) -> dict[str, Any]:
+        """Provide only activity labels and moods for the current waking day."""
+        tz = resolve_timezone(self.timezone)
+        local = (now or datetime.now(tz)).astimezone(tz)
+        day = local.date()
+        if local.hour < 5:
+            day -= timedelta(days=1)
+        plan = self._load_plan(self.plan_path(character_name, day))
+        return {
+            "date": day.isoformat(),
+            "timezone": self.timezone,
+            "blocks": [
+                {"start": b.start, "end": b.end, "activity": b.activity, "mood": b.mood}
+                for b in (plan.blocks if plan and plan.date == day.isoformat() else [])
+                if b.start <= local.strftime("%H:%M") or day < local.date()
+            ],
+        }
+
     def ensure_daily_plan(
         self,
         character: Any,

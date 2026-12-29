@@ -10,12 +10,13 @@
     "backend:setup:full": "node scripts/backend-tasks.mjs setup-full",
     "backend:runtime": "node scripts/backend-tasks.mjs runtime",
     "backend:test": "node scripts/backend-tasks.mjs test",
-    "dev": "concurrently -k \"vite --host 127.0.0.1 --port 5180 --strictPort\" \"wait-on tcp:5180 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5180 node scripts/run-electron-dev.mjs\"",
+    "dev": "node scripts/build-live.cjs && concurrently -k \"vite --host 127.0.0.1 --port 5180 --strictPort\" \"wait-on tcp:5180 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5180 node scripts/run-electron-dev.mjs\"",
     "clean": "node scripts/clean-dist-electron.mjs",
     "build": "npm run clean && tsc -p tsconfig.main.json && vite build",
-    "start": "npm run build && node scripts/run-electron-dev.mjs",
+    "start": "npm run build && node scripts/build-live.cjs && node scripts/run-electron-dev.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:live-smoke": "npm run build && node scripts/test-live-smoke.mjs",
     "test:realtime-smoke": "npm run build && node scripts/test-realtime-smoke.mjs",
     "dist": "npm run build && npm run backend:runtime && electron-builder",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
@@ -24,10 +25,12 @@
     "dompurify": "^3.4.12",
     "lucide": "^1.24.0",
     "marked": "^18.0.7",
-    "qwen-audio-agent": "2.2.0"
+    "qwen-audio-agent": "2.2.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.2",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
     "electron": "^43.1.1",
@@ -40,7 +43,7 @@
   },
   "build": {
     "appId": "com.here.companion",
-    "beforePack": "scripts/build-mac-icon.cjs",
+    "beforePack": "scripts/before-pack.cjs",
     "productName": "here",
     "asar": true,
     "files": [
@@ -66,6 +69,7 @@
           "!assets/system/models/*.zip"
         ]
       },
+      { "from": "resources/live", "to": "live" },
       {
         "from": "skills/here-companion-mode",
         "to": "skills/here-companion-mode",
@@ -79,6 +83,10 @@
     },
     "mac": {
       "category": "public.app-category.entertainment",
+      "extraResources": [
+        { "from": "dist/live/darwin-${arch}", "to": "live" },
+        { "from": "dist/mac/douyin-end", "to": "live/douyin-end" }
+      ],
       "icon": "dist/mac/icon.icns",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "here 需要访问麦克风来提供语音输入。",
@@ -90,10 +98,12 @@
       ]
     },
     "win": {
+      "extraResources": [{ "from": "dist/live/win32-${arch}", "to": "live" }],
       "icon": "src/renderer/public/assets/icon.ico",
       "target": "nsis"
     },
     "linux": {
+      "extraResources": [{ "from": "dist/live/linux-${arch}", "to": "live" }],
       "icon": "src/renderer/public/assets/icon.png",
       "target": "AppImage",
       "category": "Utility"
